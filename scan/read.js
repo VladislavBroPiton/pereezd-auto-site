@@ -56,7 +56,7 @@ function makeOCR(progress, signal) {
       const blob = await new Promise(ok => canvas.toBlob(ok, 'image/png'));
       if (!blob) throw new Error('Не удалось подготовить изображение.');
       const image = new Uint8Array(await blob.arrayBuffer());
-      await activate(langs);
+      await activate(quality?.rowLanguage?[quality.rowLanguage]:langs);
       const read = async(options={}) => {
         const result=await run('recognize',{image,options,output:{text:true,blocks:!!lines}});
         if(quality&&quality.score===undefined)quality.score=result.confidence||0;
@@ -74,6 +74,7 @@ function makeOCR(progress, signal) {
         }
         return result.text || '';
       };
+      if(quality?.rowLanguage)return read({tessedit_pageseg_mode:'7'});
       let text=await read();
       if (/P[<«][A-Z]{3}|(?:[<«]\s*){5}/i.test(text)) {
         progress('Уточняем машиночитаемые строки паспорта…');
@@ -157,6 +158,28 @@ async function imageText(file, recognize, signal, lines) {
       if(winner.lines){
         prepared.restore(winner.lines,winner===second);
         for(const line of winner.lines)lines.push(line);
+      }
+      // Retry individual fields only on upright full-page A4 declarations.
+      if(Math.abs(canvas.width/canvas.height-595/842)<0.004&&winner===first){
+        const field=async(x,y,w,rowLanguage)=>{
+          const row=makeCanvas(w*4+40,84),ctx=row.getContext('2d');
+          ctx.fillStyle='white';ctx.fillRect(0,0,row.width,row.height);
+          ctx.drawImage(canvas,x*canvas.width/595.32,y*canvas.height/841.92,w*canvas.width/595.32,11*canvas.height/841.92,20,20,w*4,44);
+          return (await recognize(row,'',1,{rowLanguage})).trim();
+        };
+        if(/сведения о декларанте/iu.test(text)&&/пассажирская таможенная декларация/iu.test(text)){
+          const name=(await field(57,281,510,'rus')).replace(/[^А-ЯЁа-яё-]+/g,' ').trim();
+          if(/^[А-ЯЁ-]{2,}( [А-ЯЁ-]{2,}){1,2}$/iu.test(name))
+            text=text.replace(/^(.*)\n(?=\(фамилия\) \(имя\) \(отчество\))/imu,name+'\n');
+        }
+        if(/номер кузова/iu.test(text)&&/номер шасси/iu.test(text)&&/прицеп/iu.test(text)){
+          const bad=text.match(/\b[A-Z0-9]{15,19}(?= +\d{3,5} *[_ ]*$)/m)?.[0];
+          if(bad&&bad.length!==17){
+            const vin=(await field(332,420,115,'eng')).toUpperCase().replace(/O/g,'0');
+            if(/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)&&vin.slice(0,3)===bad.slice(0,3)&&vin.slice(-4)===bad.slice(-4))
+              text=text.replace(bad,vin);
+          }
+        }
       }
       return text;
     }finally{work.width=work.height=0}

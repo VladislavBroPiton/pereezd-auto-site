@@ -1,6 +1,6 @@
 import {fields} from './form.js';
 import {pageHints,finalIssues} from './journey.js';
-import {extract,labels,kindNames,comparable} from './kit.js';
+import {declaration,extract,labels,kindNames,comparable} from './kit.js';
 const node=(tag,text='')=>Object.assign(document.createElement(tag),{textContent:text});
 const action=(text,onclick)=>Object.assign(node('button',text),{type:'button',onclick});
 const byId=id=>document.getElementById(id);
@@ -26,14 +26,14 @@ export function questionSource(key){
   return 'Техпаспорт или техническое заключение';
 }
 function readPage(text){
-  const {out,title,role,vins}=extract(text);
+  const {out,title,role,vins}=declaration(text)||extract(text);
   if(/российская федерация/iu.test(text)&&/паспорт выдан/iu.test(text)&&!out.vin&&!/договор|инвойс/iu.test(text)){
     out.documentCountry||='Россия';out.documentType||='Паспорт';
     const serials=new Set(Array.from(text.matchAll(/^[ \t]*(\d{2}[ \t]+\d{2}[ \t]+\d{6})[ \t]*$/gm),m=>m[1].replace(/\s/g,'')));
     if(serials.size===1&&!out.documentNumber){const n=[...serials][0];out.documentNumber=n.slice(0,4)+' '+n.slice(4)}
   }
   if(vins)throw Error('На странице несколько VIN. Загрузите документы одного автомобиля.');
-  const kind=title==='Банковская справка'?'bank':title==='Техническое заключение'?'expert':
+  const kind=title==='Пассажирская таможенная декларация'?'ptd':title==='Банковская справка'?'bank':title==='Техническое заключение'?'expert':
     title==='Выписка ИНН'?'inn':title==='Договор или инвойс'?'invoice':
     owner.some(key=>out[key])||out._issuer?'passport':out.vin||out.make||out.model||out.engine?'vehicle':'other';
   if(kind==='bank'){
@@ -56,6 +56,7 @@ export function collectPages(pages,initial,today){
       if(!values.length)throw Error('Текст не распознан. Приложите более чёткий снимок страницы.');
       rows.push({kind,source,values});
       for(const [key,value] of values){
+        if(kind==='ptd'&&personal.has(key))continue;
         if(!sources.has(key))sources.set(key,[]);
         sources.get(key).push({kind,value,source});
       }
@@ -182,6 +183,11 @@ export function setupAutomatic(get,commit,today,showUpload,showReview,setTask){
       if(!failed&&rows.length){
         const body=node('div'),details=node('div');body.className='auto-result';
         for(const row of rows){
+          if(row.kind==='ptd'){
+            details.append(node('h3',kindNames.ptd),node('small',row.source),valuesList(Object.fromEntries(row.values),row.values.map(([k])=>k)));
+            if(row.values.some(([k])=>personal.has(k)))details.append(node('p','Данные декларанта показаны для сверки. Для заполнения личных данных загрузите паспорт.'));
+            continue;
+          }
           const keys=row.values.map(([k])=>k).filter(k=>data[k]);
           if(!keys.length)continue;
           details.append(node('h3',kindNames[row.kind]||'Документ'),node('small',row.source),valuesList(data,keys));

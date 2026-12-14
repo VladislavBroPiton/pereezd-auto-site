@@ -47,6 +47,40 @@ function readPersonalDetails(text,out){
   }
 }
 
+
+// A passenger declaration is supporting evidence, not proof of identity.
+export function declaration(text){
+  const t=text.replace(/[ \t]+/g,' ').trim(),out={};
+  const front=/пассажирская таможенная декларация/iu.test(t)&&/сведения о декларанте/iu.test(t);
+  const back=/номер кузова/iu.test(t)&&/номер шасси/iu.test(t)&&/прицеп/iu.test(t)&&/стоимость/iu.test(t);
+  if(!front&&!back)return null;
+  if(front){
+    const passport=t.match(/^Паспорт гражданина [А-ЯA-Z]{2}, Россия, (\d{2}) ?(\d{2}) (\d{6}), (\d\d\.\d\d\.\d{4}) *$/imu);
+    if(passport){
+      const [,a,b,n,date]=passport;
+      Object.assign(out,{documentType:'Паспорт',documentCountry:'Россия',documentNumber:a+b+' '+n,documentDate:toISO(date)});
+      const name=t.slice(0,passport.index).trim().replace(/\s*\(фамилия\) \(имя\) \(отчество\)$/iu,'').split('\n').at(-1).trim();
+      const parts=name.match(/^([А-ЯЁ-]{2,}) ([А-ЯЁ-]{2,})(?: ([А-ЯЁ-]{2,}))?$/iu);
+      if(parts)[,out.surname,out.name,out.patronymic]=parts;
+      out.address=t.match(/^Россия, [^\n]{4,150}, (?:ул\.|улица) [^\n]{2,110}/imu)?.[0].trim();
+    }
+  }
+  if(back){
+    const rows=[...t.matchAll(/^([\p{L}\d-]+) (.+?) ([A-Z\d-]+), ([А-ЯЁа-яё -]+) ([A-Z\d]{17}) (\d{3,5})[ _]*$/gimu)];
+    if(rows.length>1)return {out:{},vins:rows.map(m=>m[5])};
+    if(rows.length){
+      const [,make,model,plate,registration,raw,engine]=rows[0];
+      const vin=raw.toUpperCase().replace(/O/g,'0');
+      if(/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)){
+        Object.assign(out,{make,model,registration,vin,engine});
+        out.plate=registration==='Грузия'?plate.replace(/^([A-Z]{2})([O0-9]{3})([A-Z]{2})$/,(_,a,n,b)=>a+n.replace(/O/g,'0')+b):plate;
+        const cost=t.match(/^(\d\d\.\d\d\.\d{4}) (\d[\d ]*(?:[.,]\d{1,2})?) (USD|EUR|RUB) *$/mu);
+        if(cost)Object.assign(out,{manufacture:cost[1],price:cost[2].replace(/ /g,'').replace(',','.'),currency:{USD:'Доллар США',EUR:'Евро',RUB:'Российский рубль'}[cost[3]]});
+      }
+    }
+  }
+  return {title:'Пассажирская таможенная декларация',out};
+}
 export function extract(text){
   const t=text.replace(/\s+/g,' '),out={};
   const match=(key,re)=>{const v=t.match(re)?.[1]?.trim();if(v)out[key]=dates.has(key)?toISO(v):v};
@@ -124,7 +158,7 @@ const guideFields={
   inn:['_inn'],expert:['_expert','_mass','_powerKw'],
   bank:['_order','_paid','_utilOrder','_utilPaid']
 };
-export const kindNames={passport:'Паспорт',vehicle:'Документ на авто',invoice:'Договор или инвойс',expert:'Заключение',inn:'Выписка ИНН',bank:'Платёжная справка'};
+export const kindNames={ptd:'Пассажирская таможенная декларация',passport:'Паспорт',vehicle:'Документ на авто',invoice:'Договор или инвойс',expert:'Заключение',inn:'Выписка ИНН',bank:'Платёжная справка'};
 export function comparable(key,value){
   let s=String(value).normalize('NFC').trim().replace(/\s+/g,' ').toUpperCase();
   if(['documentNumber','vin','_inn'].includes(key))s=s.replace(/\s/g,'');
