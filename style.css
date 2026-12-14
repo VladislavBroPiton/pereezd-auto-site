@@ -95,3 +95,10 @@ main:has(#editor[hidden]) #readiness{display:none}
 #ready-actions{margin:0;padding-left:1.6em}
 #ready-actions button{margin:3px 0;text-align:left;width:100%}
 @media(max-width:680px){#readiness{padding:14px}.readiness-row:nth-of-type(2){align-items:stretch;flex-direction:column}#readiness h2{font-size:1rem}}
+
+#question-mode{display:flex;align-items:center;justify-content:space-between;gap:14px;background:#eef5e9;padding:14px 16px;border-radius:12px;margin:12px 0 20px}
+#question-help{display:block;color:#40594e;margin-top:4px}
+#show-all-fields{min-height:44px;white-space:normal;flex-shrink:0}
+.question-error{display:block;color:#962e17;margin-top:6px;font-weight:600}
+#inputs [aria-invalid=true]{border-color:#a6321c}
+@media(max-width:720px){#question-mode{flex-direction:column;align-items:stretch}}

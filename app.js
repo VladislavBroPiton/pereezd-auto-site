@@ -176,6 +176,55 @@ function paymentPanel(draft,onChange){
   }
   return panel;
 }
+const modeSlot='ptd-full-form:'+(training?'sample':'draft');
+let fullForm=false;
+try{fullForm=sessionStorage.getItem(modeSlot)==='yes'}catch{}
+function filterQuestions(reveal){
+  const panel=el('question-mode');
+  panel.hidden=page===groups.length-1;
+  if(panel.hidden)return;
+  const issues=new Map(finalIssues(data));
+  let remaining=0;
+  for(const row of el('inputs').children){
+    const key=row.dataset.question;
+    if(!key)continue;
+    const input=el('field-'+key),message=issues.get(key)||'';
+    const needed=!!message||input.required&&!input.value.trim()||!!input.value&&!input.validity.valid;
+    if(needed)remaining++;
+    row.hidden=!fullForm&&!needed&&key!==reveal&&!row.contains(document.activeElement);
+    const error=row.querySelector('.question-error');
+    error.hidden=!message;
+    if(error.textContent!==message)error.textContent=message;
+    if(message){input.setAttribute('aria-invalid','true');input.setAttribute('aria-describedby',error.id)}
+    else{input.removeAttribute('aria-invalid');input.removeAttribute('aria-describedby')}
+  }
+  const toggle=el('show-all-fields');
+  toggle.textContent=fullForm?'Только оставшиеся вопросы':'Показать всю анкету';
+  toggle.setAttribute('aria-pressed',String(fullForm));
+  const text=remaining?'Осталось в разделе — '+remaining:'Все обязательные поля раздела заполнены';
+  if(el('question-count').textContent!==text)el('question-count').textContent=text;
+  el('question-help').textContent=fullForm?'Видны все поля. Обязательные отмечены звёздочкой.':'Для просмотра заполненных и необязательных полей откройте всю анкету.';
+}
+el('show-all-fields').onclick=()=>{
+  fullForm=!fullForm;
+  try{sessionStorage.setItem(modeSlot,fullForm?'yes':'no')}catch{}
+  filterQuestions();
+};
+// Wait until a pointer click has landed before collapsing the previous row.
+let pointing=false;
+document.addEventListener('pointerdown',()=>{pointing=true},true);
+for(const event of ['pointerup','pointercancel'])document.addEventListener(event,()=>{
+  pointing=false;
+  if(el('inputs').dataset.waiting){
+    delete el('inputs').dataset.waiting;
+    setTimeout(()=>filterQuestions(),0);
+  }
+},true);
+el('inputs').addEventListener('focusout',event=>{
+  if(!event.target.closest('[data-question]'))return;
+  if(pointing)el('inputs').dataset.waiting='yes';
+  else setTimeout(()=>filterQuestions(),0);
+});
 function render(){
   completion();
   el('steps').replaceChildren(...groups.map((name,i)=>{
@@ -186,6 +235,7 @@ function render(){
   el('back').parentNode.append(el('next'));
   el('heading').textContent=groups[page];el('inputs').replaceChildren();
   const last=page===groups.length-1;
+  el('question-mode').hidden=last;
   el('next').textContent=last?'Скачать PDF':'Далее';el('back').hidden=page===0;
   if(last){
     const dl=document.createElement('dl');
@@ -216,13 +266,19 @@ function render(){
     }
     if(f.key==='signedDate'){
       const today=document.createElement('button');today.textContent='Указать сегодня';today.type='button';
-      today.onclick=()=>{input.value=localDate();input.oninput()};
+      today.onclick=()=>{input.value=localDate();input.oninput();filterQuestions()};
       const wrapper=document.createElement('div');label.after(wrapper);wrapper.append(label,today);
     }
+    const row=el('inputs').lastElementChild;
+    row.dataset.question=f.key;
+    const error=document.createElement('small');error.className='question-error';error.id='error-'+f.key;
+    row.append(error);
+    input.addEventListener('input',()=>filterQuestions(f.key));
   }
+  filterQuestions();
 }
 function go(i){page=i;render();el('heading').scrollIntoView({block:'nearest'})}
-function focusField(key){const f=fields.find(field=>field.key===key);if(f){go(groups.indexOf(f.group));el('field-'+key).focus()}}
+function focusField(key){const f=fields.find(field=>field.key===key);if(f){go(groups.indexOf(f.group));filterQuestions(key);el('field-'+key).focus()}}
 el('back').onclick=()=>go(page-1);
 el('next').onclick=async()=>{
   if(page<groups.length-1){go(page+1);return}
@@ -474,9 +530,7 @@ async function init(){
         if(generation===historyGeneration)localStorage.setItem(visitSlot,blob);
       }
     }});
-  refreshGaps=setupGaps(()=>data,key=>{
-    const f=fields.find(field=>field.key===key);if(f){go(groups.indexOf(f.group));el('field-'+key).focus()}
-  },()=>openBatch(),()=>{data.signedDate=localDate();changed();render()});
+  refreshGaps=setupGaps(()=>data,focusField,()=>openBatch(),()=>{data.signedDate=localDate();changed();render()});
   el('add-batch').disabled=el('photo-phone').disabled=false;
   el('add-batch').onclick=()=>openBatch();
   setupIntake(openBatch,secret,explicitNew);
