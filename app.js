@@ -1,4 +1,7 @@
 import './action-help.js';
+import {exampleDraft} from './example-draft.js';
+const training=new URLSearchParams(location.search).get('sample')==='1'&&!location.hash;
+const sampleSlot='ptd-training-v1';
 import {setupKitImport,kitPanel} from './kit.js';
 import {estimatePanel} from './customs.js';
 ﻿import {fields, printForm} from './form.js';
@@ -26,6 +29,13 @@ let refreshOverview=()=>{},historyGeneration=0;
 const syncNote=document.createElement('small');el('status').after(syncNote);
 const localSlot=()=> 'ptd-offline:'+endpoint.split('/').pop();
 function keepLocal(){
+  if(training){
+    try{
+      sessionStorage.setItem(sampleSlot,JSON.stringify(data));
+      locallySaved=true;
+    }catch{locallySaved=false}
+    return Promise.resolve();
+  }
   const revision=++localRevision,snapshot={version,base:{...base},data:{...data},dirty,time:Date.now()};
   localQueue=localQueue.catch(()=>{}).then(async()=>{
     const blob=await encrypt(snapshot);
@@ -103,7 +113,11 @@ function paymentPanel(draft,onChange){
   link.textContent='Перейти в личный кабинет ФТС ↗';
   const note=document.createElement('p');
   note.textContent='Личные отметки по квитанциям сохраняются в черновике. Сервис не проверяет зачисление денег.';
-  panel.append(heading,estimatePanel(draft,onChange),hint,link);
+  panel.append(heading,estimatePanel(draft,onChange));
+  if(training){
+    hint.textContent='Учебный расчёт. Реальные платежи в примере отключены. Можно потренироваться отмечать полученные квитанции.';
+    panel.append(hint);
+  }else panel.append(hint,link);
   const pay=document.createElement('a');
   pay.href='https://payservice.ippay.ru/SearchTPO.aspx';
   pay.target='_blank';
@@ -116,7 +130,7 @@ function paymentPanel(draft,onChange){
   help.target='_blank';
   help.rel='noopener noreferrer';
   help.textContent='Инструкция оператора ↗';
-  panel.append(info,pay,' ',help,note);
+  if(!training)panel.append(info,pay,' ',help,note);
   for(const [key,text] of [['_receiptDuty','Пошлины и налоги'],['_receiptFee','Таможенный сбор'],['_receiptRecycling','Утилизационный сбор']]){
     const label=document.createElement('label');
     const check=document.createElement('input');
@@ -163,7 +177,7 @@ function render(){
     input.required=!!f.required;input.value=data[f.key]??'';
     input.oninput=()=>{data[f.key]=input.value;data._resume=f.key;data['_excerpt_'+f.key]='';if(data['_source_'+f.key])data['_source_'+f.key]='';if(data._gel&&['price','currency'].includes(f.key))data._gel='';changed()};
     label.append(input);el('inputs').append(label);
-    if(photoField(f.key)){
+    if(!training&&photoField(f.key)){
       const button=document.createElement('button');button.type='button';button.className='field-photo-link';button.textContent='Доснять телефоном';
       button.setAttribute('aria-label','Доснять телефоном · '+f.label);button.onclick=()=>shareDraft(true,f);label.after(button);const wrap=document.createElement('div');label.before(wrap);wrap.append(label,button);
     }
@@ -245,6 +259,12 @@ async function mergeRemote(){
   }
 }
 async function save(){
+  if(training){
+    await keepLocal();
+    dirty=!locallySaved;
+    status(locallySaved?'Учебный черновик':'Изменения только на экране');
+    return;
+  }
   if(blocked)return;
   if(!dirty&&version)return;
   const snapshot={...data};status('Сохранение…');
@@ -324,8 +344,21 @@ setInterval(()=>{if(!document.hidden)serial(sync)},10000);
 window.addEventListener('beforeunload',e=>{if(dirty&&!locallySaved){e.preventDefault();e.returnValue=''}});
 async function init(){
   if(!crypto.subtle)throw Error('Откройте сайт через HTTPS для защищённой работы.');
-  const explicitNew=new URLSearchParams(location.search).get('new')==='1'&&!location.hash;
-  if(explicitNew){history.replaceState(null,'',location.pathname);sessionStorage.removeItem('ptd-route:new')}
+  const explicitNew=training||new URLSearchParams(location.search).get('new')==='1'&&!location.hash;
+  if(training){
+    data={...exampleDraft};
+    try{
+      const cached=JSON.parse(sessionStorage.getItem(sampleSlot));
+      if(cached?._training==='yes')data=cached;
+    }catch{}
+    el('sample-info').hidden=false;
+    el('examples').hidden=true;
+    el('reset-example').onclick=()=>{
+      sessionStorage.removeItem(sampleSlot);
+      location.reload();
+    };
+  }
+  if(explicitNew&&!training){history.replaceState(null,'',location.pathname);sessionStorage.removeItem('ptd-route:new')}
   const switchTo=target=>serial(async()=>{
     if(dirty)await save();if(blocked)return;
     if(target){history.pushState(null,'','#'+target);location.reload()}
@@ -412,6 +445,10 @@ async function init(){
   el('add-batch').onclick=()=>openBatch();
   setupIntake(openBatch,secret,explicitNew);
   ready=true;el('missing').disabled=el('share').disabled=el('remove').disabled=el('next').disabled=false;render();status(fresh?'Новый черновик':'Сохранено');
+  if(training){
+    status('Учебный черновик');
+    for(const id of ['cars','share','photo-phone','remove','reuse','exchange-tools'])el(id).hidden=true;
+  }
   if(targetField&&!el('editor').hidden)captureField(targetField,()=>data,applyValues,targetRoute[2]);
   else if(cameraMode&&!el('editor').hidden)openBatch(true);
   if(reuseMode&&!el('editor').hidden)el('reuse').click();
