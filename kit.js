@@ -377,7 +377,7 @@ export function setupKitImport(getData,save,today,next,onReview=()=>{}){
           const remaining=node('ul');remaining.id='remaining-pages';
           review.append(remaining);
           refreshGuide(getData());
-          review.append(button(count?'Заполнить оставшиеся поля · '+count:'Перейти к проверке',next));
+          review.append(button(count?'Заполнить оставшиеся поля · '+count:'К проверке данных',next));
         }));
       }
       if(skipped===files.length){status.textContent='Снимки пропущены. Выберите другие файлы.';return}

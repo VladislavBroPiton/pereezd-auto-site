@@ -73,10 +73,38 @@ function modal(title,message,action,callback){
 }
 el('close').onclick=()=>el('modal').close();
 function missingFields(){return fields.filter(f=>f.required&&!String(data[f.key]??'').trim())}
+let stage=1,reviewPage=0;
+const stageSlot=()=> 'ptd-wizard:'+(training?'sample':endpoint.split('/').pop());
+function displayStage(){
+  const wizard=el('wizard');
+  wizard.hidden=false;
+  document.querySelector('main').dataset.stage=stage;
+  for(const button of wizard.querySelectorAll('button')){
+    if(+button.dataset.stage===stage)button.setAttribute('aria-current','step');
+    else button.removeAttribute('aria-current');
+  }
+  el('manual-start').hidden=false;
+  el('manual-start').textContent=fields.some(f=>data[f.key])?'К проверке данных':'Заполнить вручную';
+  try{sessionStorage.setItem(stageSlot(),JSON.stringify([stage,reviewPage]))}catch{}
+}
+function openStage(target){
+  if(target>1&&el('kit-import').querySelector('input[type=file]').disabled){
+    el('kit-import').open=true;el('kit-import').scrollIntoView({block:'center'});return;
+  }
+  if(target>1&&reviewTask){el('ready-next').click();return}
+  stage=target;
+  page=target>=3?groups.length-1:reviewPage;
+  render();
+  const anchor=target===1?el('upload-guide'):el('heading');
+  anchor.tabIndex=-1;anchor.focus({preventScroll:true});
+  el('wizard').scrollIntoView({block:'start'});
+}
+for(const button of el('wizard').querySelectorAll('button'))button.onclick=()=>openStage(+button.dataset.stage);
+el('manual-start').onclick=()=>openStage(2);
 let reviewTask='',lastProgress='';
 function refreshReadiness(){
   const {actions,percent,valid,total}=declarationProgress(data,reviewTask);
-  const signature=JSON.stringify([actions,percent,valid]);
+  const signature=JSON.stringify([stage,actions,percent,valid]);
   if(signature===lastProgress)return;
   lastProgress=signature;
   el('readiness').hidden=false;
@@ -84,7 +112,8 @@ function refreshReadiness(){
   el('ready-bar').value=percent;
   el('ready-note').textContent=actions.length?'Обязательные поля без ошибок — '+valid+' из '+total:'Все обязательные поля заполнены. Сверьте декларацию перед скачиванием.';
   const visit=key=>{
-    if(key!=='review'){focusField(key);return}
+    if(key!=='review'&&!reviewTask){focusField(key);return}
+    openStage(1);
     const kit=el('kit-import');kit.open=true;
     const target=kit.querySelector('.document-differences:not([hidden]),[data-review]')||kit;
     if(target.tagName!=='SELECT')target.tabIndex=-1;
@@ -92,8 +121,13 @@ function refreshReadiness(){
   };
   const next=el('ready-next'),details=el('ready-details');
   const start=!valid&&!reviewTask&&!finalIssues(data).length;
-  next.textContent=start?'Загрузить документы':actions.length?(reviewTask||'Продолжить заполнение'):'Проверить декларацию';
-  next.onclick=()=>start?el('choose-kit').click():actions.length?visit(actions[0].key):go(groups.length-1);
+  next.textContent=start?'Загрузить документы':actions.length?(reviewTask||'Продолжить заполнение'):stage===1?'Проверить декларацию':stage===2?'К расчёту платежей':'К документам';
+  next.hidden=stage===4&&!actions.length;
+  next.onclick=()=>{
+    if(start){openStage(1);el('choose-kit').click()}
+    else if(actions.length)visit(actions[0].key);
+    else openStage(stage===1?2:stage===2?3:4);
+  };
   details.hidden=!actions.length;
   details.querySelector('summary').textContent='Осталось действий — '+actions.length;
   el('ready-actions').replaceChildren(...actions.map(({key,text})=>{
@@ -126,7 +160,7 @@ function changed(){
   dirty=true;completion();status('Есть изменения');clearTimeout(timer);timer=setTimeout(()=>serial(save),450);
 }
 el('missing').onclick=()=>{
-  const f=missingFields()[0];go(f?groups.indexOf(f.group):groups.length-1);
+  const f=missingFields()[0];if(!f){openStage(3);return}go(groups.indexOf(f.group));
   if(f)el('field-'+f.key).focus();
 };
 function paymentPanel(draft,onChange){
@@ -198,6 +232,20 @@ function filterQuestions(reveal){
     if(message){input.setAttribute('aria-invalid','true');input.setAttribute('aria-describedby',error.id)}
     else{input.removeAttribute('aria-invalid');input.removeAttribute('aria-describedby')}
   }
+  const summary=el('review-values');
+  const filled=fields.filter(f=>f.group===groups[page]&&data[f.key]?.trim());
+  summary.hidden=fullForm||!filled.length;
+  const signature=JSON.stringify(filled.map(f=>[f.key,data[f.key]]));
+  if(summary._signature!==signature){
+    summary._signature=signature;
+    const dl=summary.querySelector('dl');dl.replaceChildren();
+    for(const f of filled){
+      const dt=document.createElement('dt'),dd=document.createElement('dd'),edit=document.createElement('button');
+      dt.textContent=f.label;edit.textContent=data[f.key];edit.type='button';
+      edit.setAttribute('aria-label','Изменить поле «'+f.label+'» — '+data[f.key]);
+      edit.onclick=()=>focusField(f.key);dd.append(edit);dl.append(dt,dd);
+    }
+  }
   const toggle=el('show-all-fields');
   toggle.textContent=fullForm?'Только оставшиеся вопросы':'Показать всю анкету';
   toggle.setAttribute('aria-pressed',String(fullForm));
@@ -226,26 +274,37 @@ el('inputs').addEventListener('focusout',event=>{
   else setTimeout(()=>filterQuestions(),0);
 });
 function render(){
+  displayStage();
   completion();
-  el('steps').replaceChildren(...groups.map((name,i)=>{
+  el('steps').replaceChildren(...groups.slice(0,-1).map((name,i)=>{
     const b=document.createElement('button');b.textContent=name;if(i===page)b.setAttribute('aria-current','step');
     b.onclick=()=>go(i);return b;
   }));
-  el('counter').textContent='Раздел '+(page+1)+' из '+groups.length;
+  el('counter').textContent='Раздел '+(page+1)+' из '+(groups.length-1);
   el('back').parentNode.append(el('next'));
   el('heading').textContent=groups[page];el('inputs').replaceChildren();
   const last=page===groups.length-1;
   el('question-mode').hidden=last;
-  el('next').textContent=last?'Скачать PDF':'Далее';el('back').hidden=page===0;
+  el('review-values').hidden=last;
+  el('review-values').open=false;
+  el('next').textContent=last?'Скачать PDF':'Далее';el('back').hidden=false;
+  el('back').textContent=stage===4?'К расчёту':stage===3?'К данным':page===0?'К загрузке':'Назад';
+  if(page===groups.length-2)el('next').textContent='Далее к расчёту';
+  if(last){
+    el('counter').textContent='Шаг '+stage+' из 4';
+    el('heading').textContent=stage===3?'Расчёт платежей':'Получение документов';
+  }
+  if(stage===3){
+    el('next').textContent='К получению документов';
+    el('inputs').append(paymentPanel(data,changed));
+    return;
+  }
   if(last){
     const dl=document.createElement('dl');
     for(const f of fields){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=f.label;dd.textContent=data[f.key]||'—';dl.append(dt,dd)}
     const panel=finishPanel(data,focusField);panel.querySelector('h3').after(el('next'));
     const all=document.createElement('details'),summary=document.createElement('summary');all.className='wide';summary.textContent='Все сведения декларации';all.append(summary,dl);
-    el('inputs').append(panel,paymentPanel(data,()=>{
-      changed();
-      el('kit-panel')?.dispatchEvent(new Event('refresh-payment'));
-    }),kitPanel(()=>data,changed),reviewExtras(data,(values,redraw)=>{Object.assign(data,values);changed();if(redraw)render()}),all);return;
+    el('inputs').append(panel,kitPanel(()=>data,changed),reviewExtras(data,(values,redraw)=>{Object.assign(data,values);changed();if(redraw)render()}),all);return;
   }
   for(const f of fields.filter(f=>f.group===groups[page])){
     const label=document.createElement('label'),input=document.createElement(f.options?'select':f.type==='textarea'?'textarea':'input');
@@ -277,10 +336,14 @@ function render(){
   }
   filterQuestions();
 }
-function go(i){page=i;render();el('heading').scrollIntoView({block:'nearest'})}
+function go(i){
+  if(i===groups.length-1){openStage(4);return}
+  stage=2;reviewPage=page=i;render();el('heading').scrollIntoView({block:'nearest'})}
 function focusField(key){const f=fields.find(field=>field.key===key);if(f){go(groups.indexOf(f.group));filterQuestions(key);el('field-'+key).focus()}}
-el('back').onclick=()=>go(page-1);
+el('back').onclick=()=>stage>2?openStage(stage-1):page?go(page-1):openStage(1);
 el('next').onclick=async()=>{
+  if(stage===3){openStage(4);return}
+  if(page===groups.length-2){openStage(3);return}
   if(page<groups.length-1){go(page+1);return}
   for(const f of fields){
     const value=data[f.key]??'';
@@ -484,6 +547,14 @@ async function init(){
       version=remote.version;data=remote.data;base={...data};keepLocal();
     }
   }
+  if(!cameraMode&&!reuseMode){
+    try{
+      const [saved,index]=JSON.parse(sessionStorage.getItem(stageSlot())||'[]');
+      if([1,2,3,4].includes(saved)&&Number.isInteger(index)&&index>=0&&index<groups.length-1){
+        stage=saved;reviewPage=index;page=stage>=3?groups.length-1:index;
+      }else if(!fresh&&!training){stage=2}
+    }catch{}
+  }
   el('editor').hidden=false;
   if(!fresh)remember();
   const applyValues=(values,persist=false)=>{
@@ -502,7 +573,7 @@ async function init(){
     }
     Object.assign(data,patch);
     changed();render();
-  },localDate,()=>el('missing').click(),task=>{reviewTask=task;refreshReadiness()});
+  },localDate,()=>{const f=missingFields()[0];if(f)focusField(f.key);else openStage(2)},task=>{reviewTask=task;refreshReadiness()});
   setupImport(()=>data,applyValues);
   refreshActions=setupActions(()=>data,values=>{Object.assign(data,values);changed();render()},focusField);
   const openBatch=setupBatch(()=>data,applyValues,{getSecret:()=>secret,ensureDraft:async()=>{

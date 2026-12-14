@@ -102,3 +102,19 @@ main:has(#editor[hidden]) #readiness{display:none}
 .question-error{display:block;color:#962e17;margin-top:6px;font-weight:600}
 #inputs [aria-invalid=true]{border-color:#a6321c}
 @media(max-width:720px){#question-mode{flex-direction:column;align-items:stretch}}
+
+#wizard{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 0 18px;scroll-margin-top:14px}
+#wizard button{display:flex;align-items:center;gap:10px;width:100%;margin:0;white-space:normal;overflow-wrap:anywhere;padding:12px;border:1px solid #c1d5bc}
+#wizard b{border-radius:50%;background:#e2efd9;color:#214d3d;flex:none;width:28px;line-height:28px;text-align:center}
+#wizard button[aria-current]{background:#193a32;color:white}
+main[data-stage]:not([data-stage="1"]) :is(#upload-guide,#examples,#editor>.import-panel,#kit-import),
+main[data-stage="1"] .layout,main[data-stage]:not([data-stage="2"]) :is(#review-tools,.layout aside),
+main:has(#editor[hidden]) :is(#wizard,#manual-start){display:none}
+main:is([data-stage="3"],[data-stage="4"]) .layout{display:block}
+#draft-tools{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+#manual-start{margin-top:8px}
+@media(max-width:850px){#wizard{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){#wizard button{font-size:.84rem;padding:8px;gap:6px}#wizard b{width:21px;line-height:21px}#manual-start{width:100%}}
+
+#review-values{margin-bottom:18px}#review-values summary{cursor:pointer;font-weight:600;padding:8px 0}
+#review-values button{border:0;background:#f2f6f2;text-align:left;width:100%;overflow-wrap:anywhere;white-space:normal}
