@@ -1,0 +1,8 @@
+.exchange-panel {overflow-wrap:anywhere; margin:14px 0}
+.exchange-panel fieldset {border:1px solid #cfdad3;border-radius:8px;margin:.7rem 0;padding:.6rem 1rem;min-width:0}
+.exchange-panel label:has(input[type=checkbox]) {display:flex;flex-direction:row;align-items:center;gap:.5em}
+.exchange-panel input[type=checkbox] {width:20px;min-height:20px;flex-shrink:0}
+.exchange-panel button {margin:5px 8px 5px 0}
+.exchange-panel input[readonly],.exchange-panel textarea {width:100%}
+.exchange-panel .exchange-row {padding:8px 0;border-top:1px solid #cfdad3}
+.review-feedback{padding:10px 0;overflow-wrap:anywhere}.review-feedback button{margin:4px 5px 4px 0}.review-feedback textarea{max-width:100%}

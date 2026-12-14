@@ -1,0 +1,7 @@
+#gap-help:not([hidden]){margin:0 0 18px;background:#fff;border:1px solid #cfdad3;border-radius:12px;padding:12px 16px}
+#gap-help summary{cursor:pointer;font-weight:650;padding:4px 0}
+#gap-help ul{list-style:none;padding:0;margin:6px 0 0}
+#gap-help li{padding:12px 0;border-top:1px solid #d5dfd6}
+#gap-help li p{margin:4px 0 8px;color:#42594c}
+#gap-help li div{display:flex;flex-wrap:wrap;gap:8px}
+#gap-help li button{min-height:44px}

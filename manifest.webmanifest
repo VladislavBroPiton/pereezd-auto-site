@@ -1,0 +1,13 @@
+{
+  "id": "/pereezd-auto-site/", "name": "Переезд авто", "short_name": "Переезд авто", "lang": "ru",
+  "start_url": "/pereezd-auto-site/", "scope": "/pereezd-auto-site/", "display": "standalone",
+  "background_color": "#ffffff", "theme_color": "#193a32",
+  "icons": [
+    {"src":"/pereezd-auto-site/icon-192.png","sizes":"192x192","type":"image/png"},
+    {"src":"/pereezd-auto-site/icon-512.png","sizes":"512x512","type":"image/png"}
+  ],
+  "share_target": {
+    "action": "/pereezd-auto-site/receive-files", "method": "POST", "enctype": "multipart/form-data",
+    "params": {"files":[{"name":"documents","accept":["image/jpeg","image/png","image/webp","application/pdf",".jpg",".jpeg",".png",".webp",".pdf"]}]}
+  }
+}
