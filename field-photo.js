@@ -18,6 +18,10 @@ export function captureField(field,getDraft,applyValues,requestId){
     if(!file)return;
     job?.abort();job=new AbortController();const {signal}=job;review.replaceChildren();status.textContent='Читаем страницу…';
     try{
+      const {checkPhoto}=await import('./photo-quality.js');
+      file=await checkPhoto(file,signal);
+      if(signal.aborted)return;
+      if(!file){status.textContent='Снимок пропущен. Выберите другой файл.';return}
       const {readDocument}=await import('./scan/read.js'),text=await readDocument(file,{signal});
       if(signal.aborted)return;
       const parsed=parseDocument(text,kind),candidates=parsed.candidates.filter(c=>c.key===field.key);

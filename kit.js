@@ -222,14 +222,19 @@ export function setupKitImport(getData,save,today,next){
         updateBank();
         role.onchange=()=>{updateBank();draw()};
       }
-      for(const file of files){
+      const {checkPhoto}=await import('./photo-quality.js');
+      let skipped=0;
+      for(const original of files){
         try{
+          status.textContent='Проверяем файл «'+original.name+'»…';
+          const file=await checkPhoto(original);
+          if(!file){skipped++;continue}
           const pages=[];
           const text=await readDocument(file,{pages,progress:m=>status.textContent=file.name+' · '+m});
           if(pages.length>1){
             pages.forEach((page,index)=>addPage({name:file.name+' · стр. '+(index+1)},page));
           }else addPage(file,text);
-        }catch(e){review.append(node('p',file.name+' · '+e.message))}
+        }catch(e){review.append(node('p',original.name+' · '+e.message))}
       }
       review.append(choices);
       function collect(out,file){
@@ -314,7 +319,8 @@ export function setupKitImport(getData,save,today,next){
           review.append(button(count?'Заполнить оставшиеся поля · '+count:'Перейти к проверке',next));
         }));
       }
-      draw();refreshGuide(getData());status.textContent='Сверьте значения с оригиналами. Проверьте назначение платежа, если загрузили справку.';
+      if(skipped===files.length){status.textContent='Снимки пропущены. Выберите другие файлы.';return}
+      draw();refreshGuide(getData());status.textContent=(skipped?'Пропущено снимков — '+skipped+'. ':'')+'Сверьте значения с оригиналами. Проверьте назначение платежа, если загрузили справку.';
     }catch(e){status.textContent=e.message}
     finally{input.disabled=false;choose.disabled=false;input.value=''}
   };

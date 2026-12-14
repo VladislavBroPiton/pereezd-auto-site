@@ -29,6 +29,46 @@ export async function photoWarnings(file) {
     }
     if (bright < gray.length * 0.12) return ['Снимок слишком тёмный. Добавьте освещение и снимите документ ещё раз.'];
 
+    // Look for washed-out frames or a clipped highlight on a darker page.
+    const washed=gray.reduce((n,v)=>n+(v>=248),0);
+    const ink=gray.reduce((n,v)=>n+(v<175),0);
+    let glare=washed>gray.length*.93&&ink<gray.length*.001;
+    const r=Math.floor(Math.min(width,height)/14);
+    if(!glare&&r>=8&&washed<gray.length*.5){
+      for(let y=r*2;y<height-r*2&&!glare;y+=r){
+        for(let x=r*2;x<width-r*2;x+=r){
+          let white=0,ring=0;
+          for(let a=-4;a<=4;a++)for(let b=-4;b<=4;b++){
+            const v=gray[(y+Math.round(a*r/2))*width+x+Math.round(b*r/2)];
+            if(a*a+b*b<=4&&v>=252)white++;
+            if(Math.max(Math.abs(a),Math.abs(b))===4&&v<230)ring++;
+          }
+          if(white===13&&ring>=24){glare=true;break}
+        }
+      }
+    }
+    const warnings=[];
+    if(glare)warnings.push('Возможна засветка. Выключите вспышку, переместите документ под рассеянный свет и проверьте, видны ли все строки.');
+    // Repeated narrow dark strokes touching a frame edge suggest clipped characters.
+    function cut(length,at){
+      let runs=0,start=-1;
+      for(let j=1;j<length-1;j++){
+        const dark=at(j,1)<135&&at(j,3)<160;
+        if(dark&&start<0)start=j;
+        if(!dark&&start>=0){
+          if(j-start<length*.04&&at(start-1,1)>155&&at(j,1)>155)runs++;
+          start=-1;
+        }
+      }
+      return runs>=4;
+    }
+    if(Math.min(width,height)>100&&(
+      cut(height,(y,x)=>gray[y*width+x])||cut(height,(y,x)=>gray[(y+1)*width-1-x])||
+      cut(width,(x,y)=>gray[y*width+x])||cut(width,(x,y)=>gray[(height-1-y)*width+x]))){
+      warnings.push('Возможно, текст обрезан по краю. Отодвиньте камеру, чтобы в кадр вошли все четыре угла документа.');
+    }
+    if(warnings.length)return warnings;
+
     // Measure both axes so the long outside border of a page does not count as text.
     const marginX = Math.max(1, Math.floor(width * 0.07));
     const marginY = Math.max(1, Math.floor(height * 0.07));
@@ -50,7 +90,7 @@ export async function photoWarnings(file) {
       }
     }
     if (gradients === 0 || curvature / gradients < 0.16) {
-      return ['Детали текста плохо различимы. Коснитесь текста для фокусировки, удерживайте телефон неподвижно и переснимите.'];
+      return ['Текст может быть размыт. Коснитесь текста для фокусировки, удерживайте телефон неподвижно и переснимите.'];
     }
     const tilesWithDetail = tiles.filter(n => n >= Math.max(3, gray.length / 64000)).length;
     if (Math.min(image.naturalWidth, image.naturalHeight) < 280 || tilesWithDetail <= 16 || cornerPixels < gray.length * 0.0007) {
@@ -67,3 +107,44 @@ export async function photoWarnings(file) {
   }
 }
 
+
+export async function checkPhoto(file,signal){
+  while(file&&!signal?.aborted){
+    const warnings=await photoWarnings(file);
+    if(signal?.aborted)return null;
+    if(!warnings.length)return file;
+    const dialog=document.createElement('dialog');
+    dialog.className='photo-check';
+    dialog.setAttribute('aria-label','Проверка качества снимка');
+    const add=(tag,text)=>{
+      const el=document.createElement(tag);el.textContent=text;dialog.append(el);return el;
+    };
+    add('h2','Проверьте снимок');
+    add('p',file.name);
+    const preview=add('img','');
+    preview.alt='Снимок документа';
+    const url=URL.createObjectURL(file);
+    preview.src=url;
+    for(const text of warnings)add('p',text);
+    const original=file;
+    try{
+      file=await new Promise(resolve=>{
+        const finish=value=>{signal?.removeEventListener('abort',cancel);resolve(value)};
+        const cancel=()=>finish(null);
+        signal?.addEventListener('abort',cancel,{once:true});
+        dialog.oncancel=cancel;
+        const picker=add('input','');picker.type='file';picker.hidden=true;picker.accept='image/jpeg,image/png,image/webp';
+        picker.onchange=()=>{if(picker.files.length)finish(picker.files[0])};
+        const replace=add('button','Переснять или заменить');replace.className='primary';
+        replace.onclick=()=>picker.click();
+        add('button','Распознать этот снимок').onclick=()=>finish(original);
+        add('button','Пропустить снимок').onclick=cancel;
+        document.body.append(dialog);dialog.showModal();
+      });
+    }finally{
+      dialog.close();dialog.remove();URL.revokeObjectURL(url);
+    }
+    if(file===original)return file;
+  }
+  return null;
+}

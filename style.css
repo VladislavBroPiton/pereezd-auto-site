@@ -74,3 +74,7 @@ main:has(#editor[hidden]) #choose-kit{display:none}
 #upload-guide .doc-state[data-state=partial]{background:#fff0c8;color:#654300;border-color:#a17818}
 #remaining-pages{padding-left:1.3rem;line-height:1.5}
 #remaining-pages li{margin-bottom:8px}
+
+dialog.photo-check{width:min(92vw,460px);max-height:92dvh;overflow:auto;box-sizing:border-box;padding:20px;overflow-wrap:anywhere}
+.photo-check h2{margin:0}.photo-check img{display:block;width:100%;height:25vh;object-fit:contain;background:#eef3ed;border-radius:8px}
+.photo-check button{display:block;width:100%;margin-top:8px;white-space:normal}

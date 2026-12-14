@@ -63,10 +63,14 @@ export function setupActions(get,commit,focus){
     const name=node('label','Исходный договор');name.append(selected);const upload=node('label','Новая версия');upload.append(picker);content.append(name,upload);
     selected.onchange=()=>{picker.value='';content.querySelector('.replacement')?.remove()};
     picker.onchange=async()=>{
-      content.querySelector('.replacement')?.remove();const file=picker.files[0];if(!file)return;
+      content.querySelector('.replacement')?.remove();let file=picker.files[0];if(!file)return;
       const area=node('div');area.className='replacement';content.append(area);alert.textContent='Читаем новую версию…';
       try{
         const {readDocument}=await import('./scan/read.js'),{parseDocument}=await import('./scan/parse.js');
+        const {checkPhoto}=await import('./photo-quality.js');
+        if(!area.isConnected||!dialog.open)return;
+        file=await checkPhoto(file);
+        if(!file){alert.textContent='Снимок пропущен.';picker.value='';return}
         const text=await readDocument(file),{candidates,notes}=parseDocument(text,'invoice');
         if(!area.isConnected||!dialog.open)return;alert.textContent='';const rows=[];
         for(const f of fields){
