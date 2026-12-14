@@ -2,7 +2,7 @@ import {recyclingAmount} from './customs.js';
 import {fields} from './form.js';
 import {parseDocument} from './scan/parse.js';
 import {journal} from './draft-actions.js';
-const extra={
+export const extra={
  _post:'Название таможенного поста',_code:'Код поста (8 цифр)',_inn:'ИНН физического лица',_issuer:'Кем выдан паспорт',_foreign:'Сведения при отсутствии налогового учёта в РФ',
  _crossing:'Дата пересечения границы',_category:'Категория ТС',_motorId:'Модель и номер двигателя',_fuel:'Тип двигателя по документу',_mass:'Максимальная масса, кг',_pts:'ПТС или ЭПТС при наличии',_tpo:'Номер ТПО при наличии',
  _expert:'Номер технического заключения',_contract:'Номер договора',_order:'Номер платёжного поручения ЕЛС',_orderDate:'Дата платежа ЕЛС',_paid:'Сумма пополнения ЕЛС, ₽',_utilOrder:'Номер платежа по утильсбору',_utilPaid:'Сумма платежа по утильсбору, ₽'
@@ -12,30 +12,83 @@ const node=(tag,text='')=>{const el=document.createElement(tag);el.textContent=t
 const button=(title,fn)=>{const el=node('button',title);el.type='button';el.onclick=fn;return el};
 const dates=new Set(['_orderDate','_crossing','documentDate']);
 function toISO(s){return s.replace(/^(\d\d)\.(\d\d)\.(\d{4})$/,'$3-$2-$1')}
+function uniqueMatch(text,pattern){
+  const found=new Set(Array.from(text.matchAll(pattern),m=>m[1].trim()));
+  return found.size===1?[...found][0]:'';
+}
+function readPersonalDetails(text,out){
+  const name=uniqueMatch(text,/^(?:ФИО(?: покупателя)?|Покупатель|Собственник(?: \(владелец\))?)[ \t]*[:—-][ \t]*([А-ЯЁ-]+[ \t]+[А-ЯЁ-]+(?:[ \t]+[А-ЯЁ-]+)?)\s*$/gimu);
+  if(name){
+    const [surname,first,patronymic]=name.split(/\s+/);
+    out.surname ||= surname;
+    out.name ||= first;
+    if(patronymic)out.patronymic ||= patronymic;
+  }
+  if(/паспорт\s*(?:гражданина\s+)?(?:РФ|Российской Федерации)|Российская Федерация\s+Паспорт/iu.test(text)){
+    out.documentCountry ||= 'Россия';
+    out.documentType ||= 'Паспорт';
+  }
+  const lines=[
+    ['documentNumber',/^(?:серия и номер(?: паспорта)?|паспорт(?: РФ)?)\s*[:№ ]*\s*(\d{2} *\d{2} *\d{6})(?=\s|,|$)/gimu],
+    ['documentDate',/^(?:дата выдачи(?: паспорта)?|паспорт выдан)\s*[: ]*(\d\d\.\d\d\.\d{4})/gimu],
+    ['_issuer',/^(?:кем выдан|паспорт выдан|орган выдачи)\s*[: ]+([А-ЯЁ][^\n]{3,145})$/gimu],
+    ['address',/^(?:адрес регистрации|место жительства|зарегистрирован[а]? по адресу|адрес покупателя)\s*[: ]+([^\n]{5,180})$/gimu],
+    ['_inn',/^ИНН(?: физического лица| покупателя)?\s*[: ]+(\d{12})\s*$/gimu]
+  ];
+  for(const [key,re] of lines){
+    const value=uniqueMatch(text,re);
+    if(value&&!out[key]){
+      if(key==='documentDate'){
+        const iso=toISO(value);
+        if(Number.isFinite(Date.parse(iso))&&new Date(iso).toISOString().slice(0,10)===iso)out[key]=iso;
+      }else out[key]=value;
+    }
+  }
+}
+
 export function extract(text){
   const t=text.replace(/\s+/g,' '),out={};
   const match=(key,re)=>{const v=t.match(re)?.[1]?.trim();if(v)out[key]=dates.has(key)?toISO(v):v};
   const bank=/плат[её]жное поручение|подтверждение платежа|сумма платежа/iu.test(t);
   const expert=/заключение экспертизы|технических характеристик|максимальная масса/iu.test(t);
   const inn=/реестра налогоплательщиков|сведения об инн|^ИНН[ :]+[0-9]{12}/iu.test(t);
-  const contract=/купли.продажи|договор\s*№|покупатель|invoice|цене:\s*[\d .]+(?:USD|EUR|RUB)|паспорт\s+\d{2}\s?\d{2}\s?\d{6}/iu.test(t);
+  const contract=/купли.продажи|договор\s*№|покупатель|invoice|цене:\s*[\d .]+(?:USD|EUR|RUB)/iu.test(t);
   if(bank){
     match('_order',/плат[её]жное поручение\s*№\s*([\d/-]+)/iu);
     match('_orderDate',/плат[её]жное поручение\s*№\s*[\d/-]+\s+от\s+(\d{4}-\d\d-\d\d|\d\d\.\d\d\.\d{4})/iu);
     match('_paid',/([\d ]+[,.]\d{2})\s*(?:₽|руб\.?)?\s*Сумма платежа/iu);
     if(out._paid)out._paid=out._paid.replaceAll(' ','').replace(',','.');
-    return {title:'Банковская справка',out};
+    if(!out._paid)match('_paid',/сумма платежа\s*[: ]+(\d[\d ]*[,.]\d{2})/iu);
+    if(out._paid)out._paid=out._paid.replaceAll(' ','').replace(',','.');
+    const util=/утилизационн[а-я]+ сбор|утильсбор/iu.test(t);
+    const els=/пополнение (?:ЕЛС|единого лицевого сч[её]та)|авансовые платежи/iu.test(t);
+    return {title:'Банковская справка',out,role:util===els?'':util?'util':'els'};
   }
   if(inn){
-    match('_inn',/(?:^|\D)(\d{12})(?!\d)/);
+    readPersonalDetails(text,out);
+    out._inn ||= uniqueMatch(t,/ИНН(?: физического лица| покупателя)?\s*[: ]+(\d{12})(?!\d)/giu);
+    if(!out._inn)delete out._inn;
     return {title:'Выписка ИНН',out};
   }
   if(!expert){
-    const type=contract&&!/passport|дата выдачи|P</iu.test(t)?'invoice':/паспорт|passport|P</iu.test(t)?'passport':'vehicle';
+    const type=contract?'invoice':/паспорт|passport|P</iu.test(t)?'passport':'vehicle';
     const parsed=parseDocument(text,type);
     for(const c of parsed.candidates)if(labels[c.key]&&parsed.candidates.filter(x=>x.key===c.key).length===1)out[c.key]=c.value;
   }
-  match('vin',/\b([A-HJ-NPR-Z0-9]{17})\b/);
+  if(!contract||/покупатель\s*[:—-]/iu.test(t)){
+    const personal=contract?text.split(/покупатель\s*[:—-]\s*/iu).at(-1).split(/продавец/iu)[0]:text;
+    readPersonalDetails(contract?'Покупатель: '+personal:personal,out);
+  }
+  const vins=[...new Set(t.toUpperCase().match(/\b[A-HJ-NPR-Z0-9]{17}\b/g)||[])];
+  if(vins.length>1)return {title:'Разные VIN на странице. Разделите документы',out:{}};
+  if(vins.length)out.vin=vins[0];
+  const post=t.match(/(?:таможенный пост|таможенный орган)\s*[: ]+«?([А-ЯЁа-яё -]{3,55}?)»?\s*[,№( ]+\s*(?:код\s*[: ]*)?(\d{8})(?!\d)/iu);
+  if(post){out._post=post[1].trim();out._code=post[2]}
+  match('_crossing',/дата пересечения (?:государственной )?границы(?: РФ)?\s*[: ]+(\d\d\.\d\d\.\d{4}|\d{4}-\d\d-\d\d)/iu);
+  match('_pts',/(?:ЭПТС|электронный паспорт транспортного средства)\s*[:№ ]+(\d{15})(?!\d)/iu);
+  match('_tpo',/(?:№ ТПО|ТПО №|номер ТПО)\s*[: ]*([\d/-]{6,45})/iu);
+  match('_powerKw',/(?:мощность двигателя|мощность|power)\s*[: ]+(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:кВт|kW)/iu);
+  if(out._powerKw)out._powerKw=out._powerKw.replace(',','.');
   if(expert){
     match('_expert',/№\s*(\d[\d/-]*)/);
     match('manufacture',/дата изготовления (?:ТС\s*)?[:.]?\s*(\d\d\.\d\d\.\d{4})/iu);
@@ -61,46 +114,58 @@ export function extract(text){
         out.price=literal;out.currency={USD:'Доллар США',EUR:'Евро',RUB:'Российский рубль'}[price[2].toUpperCase()];
       }
     }
-    match('documentNumber',/паспорт\s*(?:РФ)?\s*№?\s*(\d\d\s?\d\d\s?\d{6})/iu);
+
   }
   return {title:expert?'Техническое заключение':contract?'Договор или инвойс':'Личный документ или сведения об авто',out};
 }
 
-export function setupKitImport(getData,save){
+export function setupKitImport(getData,save,today,next){
   const host=document.querySelector('#kit-import'),input=host.querySelector('input'),status=node('p'),review=node('div');
   status.setAttribute('role','status');
   host.append(status,review);
+  const choose=document.getElementById('choose-kit');
+  choose.disabled=false;
+  choose.onclick=()=>{host.open=true;input.click()};
   input.onchange=async()=>{
     const files=[...input.files];
     if(!files.length)return;
+    host.scrollIntoView({block:'start'});
     review.replaceChildren();
     input.disabled=true;
     const groups=new Map(),initial={...getData()};
     try{
       const {readDocument}=await import('./scan/read.js');
+      const choices=node('div');
+      const selected=new Map();
+      function addPage(file,text){
+        const {title,out,role:detected}=extract(text);
+        review.append(node('p',file.name+' · '+title+' · найдено полей: '+Object.keys(out).length));
+        if(title!=='Банковская справка'){collect(out,file);return}
+        const role=node('select');
+        role.add(new Option('Укажите назначение платежа',''));
+        role.add(new Option('Пополнение ЕЛС','els'));
+        role.add(new Option('Утилизационный сбор','util'));
+        role.setAttribute('aria-label','Назначение · '+file.name);
+        review.append(role);
+        function updateBank(){
+          for(const [key,list] of groups)groups.set(key,list.filter(x=>x.file!==file));
+          if(role.value==='els')collect(out,file);
+          if(role.value==='util')collect({_utilOrder:out._order,_utilPaid:out._paid},file);
+        }
+        role.value=detected;
+        updateBank();
+        role.onchange=()=>{updateBank();draw()};
+      }
       for(const file of files){
         try{
-          const text=await readDocument(file,{progress:m=>status.textContent=file.name+' · '+m});
-          const {title,out}=extract(text);
-          const isBank=title==='Банковская справка';
-          review.append(node('p',file.name+' · '+title+' · найдено полей: '+Object.keys(out).length));
-          if(isBank){
-            const role=node('select');
-            role.add(new Option('Укажите назначение платежа',''));
-            role.add(new Option('Пополнение ЕЛС','els'));
-            role.add(new Option('Утилизационный сбор','util'));
-            role.setAttribute('aria-label','Назначение · '+file.name);
-            review.append(role);
-            role.onchange=()=>{
-              for(const [k,list] of groups)groups.set(k,list.filter(x=>x.file!==file));
-              if(role.value==='els')collect(out,file);
-              if(role.value==='util')collect({_utilOrder:out._order,_utilPaid:out._paid},file);
-              draw();
-            };
-          }else collect(out,file);
+          const pages=[];
+          const text=await readDocument(file,{pages,progress:m=>status.textContent=file.name+' · '+m});
+          if(pages.length>1){
+            pages.forEach((page,index)=>addPage({name:file.name+' · стр. '+(index+1)},page));
+          }else addPage(file,text);
         }catch(e){review.append(node('p',file.name+' · '+e.message))}
       }
-      const choices=node('div');review.append(choices);
+      review.append(choices);
       function collect(out,file){
         for(const [key,value] of Object.entries(out)){
           if(!value)continue;
@@ -118,10 +183,21 @@ export function setupKitImport(getData,save){
           select.add(new Option(initial[key]?'Оставить в черновике · '+initial[key]:'Пропустить',''));
           for(const {file,value} of list)select.add(new Option(value+' · '+file.name,value));
           if(values.size===1&&!initial[key])select.selectedIndex=1;
+          const previous=selected.get(key);
+          if(previous){
+            const index=list.findIndex(row=>row.file===previous.file&&row.value===previous.value);
+            select.selectedIndex=index+1;
+          }
+          select.onchange=()=>selected.set(key,list[select.selectedIndex-1]||{});
           if(values.size>1||initial[key]&&!values.has(initial[key]))label.prepend(node('strong','Расхождение · '));
           controls.set(key,select);label.append(select);choices.append(label);
         }
         if(!controls.size)return;
+        const useToday=node('input');useToday.type='checkbox';useToday.checked=true;
+        if(!initial.signedDate){
+          const dateLabel=node('label','Дата заполнения — сегодня, '+today().split('-').reverse().join('.'));
+          dateLabel.className='kit-check';dateLabel.prepend(useToday);choices.append(dateLabel);
+        }
         if(groups.has('_order')&&initial._order&&groups.get('_order').some(row=>row.value!==initial._order)){
           choices.prepend(node('strong','Номер платежа ЕЛС отличается от указанного в черновике. Сверьте номер и дату.'));
         }
@@ -142,7 +218,7 @@ export function setupKitImport(getData,save){
               (patch.price&&!initial.currency||patch.currency&&!initial.price)){
             status.textContent='Подтвердите стоимость и валюту вместе.';return;
           }
-          for(const keys of [['price','currency'],['_order','_orderDate','_paid'],['_utilOrder','_utilPaid']]){
+          for(const keys of [['_post','_code'],['price','currency'],['_order','_orderDate','_paid'],['_utilOrder','_utilPaid']]){
             const chosen=keys.filter(k=>patch[k]);
             if(!chosen.length)continue;
             const source=groups.get(chosen[0])[controls.get(chosen[0]).selectedIndex-1].file;
@@ -153,10 +229,15 @@ export function setupKitImport(getData,save){
               }
             }
           }
-          save(patch);review.replaceChildren();status.textContent='Подтверждено полей: '+Object.keys(patch).length;
+          if(!initial.signedDate&&!getData().signedDate&&useToday.checked)patch.signedDate=today();
+          save(patch);
+          review.replaceChildren();
+          const count=fields.filter(f=>f.required&&!getData()[f.key]?.trim()).length;
+          status.textContent='Подтверждено полей: '+Object.keys(patch).length+'.';
+          review.append(button(count?'Заполнить оставшиеся поля · '+count:'Перейти к проверке',next));
         }));
       }
-      draw();status.textContent='Сверьте значения с оригиналами. Для справок укажите назначение платежа.';
+      draw();status.textContent='Сверьте значения с оригиналами. Проверьте назначение платежа, если загрузили справку.';
     }catch(e){status.textContent=e.message}
     finally{input.disabled=false;input.value=''}
   };

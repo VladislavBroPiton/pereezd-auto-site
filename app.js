@@ -2,7 +2,7 @@ import './action-help.js';
 import {exampleDraft} from './example-draft.js';
 const training=new URLSearchParams(location.search).get('sample')==='1'&&!location.hash;
 const sampleSlot='ptd-training-v1';
-import {setupKitImport,kitPanel} from './kit.js';
+import {setupKitImport,kitPanel,extra} from './kit.js';
 import {estimatePanel} from './customs.js';
 ﻿import {fields, printForm} from './form.js';
 import {setupImport} from './import-ui.js';
@@ -58,7 +58,7 @@ async function clearLocal(token){
   await (await import('./trip.js')).forgetOriginals(token);
 }
 let refreshCars=()=>{};
-const ownerKeys=fields.filter(f=>f.group==='Декларант'&&f.key!=='temporaryAddress');
+const ownerKeys=fields.filter(f=>f.group==='Декларант'&&f.key!=='temporaryAddress').concat(['_inn','_issuer','_post','_code'].map(key=>({key,label:extra[key]})));
 function localDate(){
   const now=new Date();
   return [now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
@@ -169,6 +169,8 @@ function render(){
   for(const f of fields.filter(f=>f.group===groups[page])){
     const label=document.createElement('label'),input=document.createElement(f.options?'select':f.type==='textarea'?'textarea':'input');
     label.textContent=f.label+(f.required?' *':'');input.id='field-'+f.key;
+    const hint={surname:'family-name',name:'given-name',patronymic:'additional-name'}[f.key];
+    if(hint)input.autocomplete=hint;
     if(f.options){input.append(new Option('Выберите…',''));for(const o of f.options)input.append(new Option(o.label??o,o.value??o))}
     else if(input.tagName==='INPUT')input.type=f.type||'text';
     if(f.maxLength)input.maxLength=f.maxLength;else if(!f.options)input.maxLength=400;
@@ -224,7 +226,8 @@ async function read(){
 async function mergeRemote(){
   const remote=await read();if(remote.version===version)return;
   const keys=new Set([...Object.keys(base),...Object.keys(data),...Object.keys(remote.data)]);
-  const synced=[...fields,...Array.from(keys).filter(k=>metadataLabel(k)).map(key=>({key,label:metadataLabel(key)}))];
+  const syncLabel=k=>Object.hasOwn(extra,k)?extra[k]:k==='_powerKw'?'Мощность, кВт':metadataLabel(k);
+  const synced=[...fields,...Array.from(keys).filter(k=>syncLabel(k)).map(key=>({key,label:syncLabel(key)}))];
   const clashes=synced.filter(f=>f.key!=='_resume'&&data[f.key]!==base[f.key]&&remote.data[f.key]!==base[f.key]&&data[f.key]!==remote.data[f.key]);
   const merged={...remote.data};for(const f of synced)if(data[f.key]!==base[f.key])merged[f.key]=data[f.key];
   if(clashes.length){
@@ -305,7 +308,7 @@ el('reuse').onclick=()=>serial(async()=>{
   const selected=[];
   for(const field of ownerKeys.filter(f=>data[f.key])){
     const label=document.createElement('label'),check=document.createElement('input');
-    check.type='checkbox';check.checked=true;label.className='owner-choice';
+    check.type='checkbox';check.checked=!['_post','_code'].includes(field.key);label.className='owner-choice';
     const value=data[field.key];label.append(check,field.label+' — '+value);body.append(label);
     selected.push({check,key:field.key,value});
   }
@@ -404,13 +407,14 @@ async function init(){
     if(persist)return serial(save).then(()=>{if(!version||dirty||blocked)throw Error('Сохранение не подтверждено. Проверьте соединение и повторите.')});
   };
   setupKitImport(()=>data,patch=>{
+    if(data._gel&&['price','currency'].some(k=>patch[k]&&patch[k]!==data[k]))patch._gel='';
     journal(data,patch);
     for(const key of Object.keys(patch)){
       for(const prefix of ['_source_','_excerpt_','_photoEvent_'])if(data[prefix+key])data[prefix+key]='';
     }
     Object.assign(data,patch);
     changed();render();
-  });
+  },localDate,()=>el('missing').click());
   setupImport(()=>data,applyValues);
   refreshActions=setupActions(()=>data,values=>{Object.assign(data,values);changed();render()},focusField);
   const openBatch=setupBatch(()=>data,applyValues,{getSecret:()=>secret,ensureDraft:async()=>{
