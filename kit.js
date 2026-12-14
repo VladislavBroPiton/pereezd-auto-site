@@ -160,8 +160,10 @@ export function refreshGuide(data){
     const state=pendingDocs.has(kind)?'review':main&&!filled&&imported?'partial':imported?'done':filled?'filled':'add';
     if(main){
       const description=btn.parentElement.querySelector('.guide-description');
+      description.dataset.initial??=description.textContent;
+      const untouched=!imported&&!fields.some(f=>f.required&&data[f.key]?.trim());
       const message=state==='review'?'Проверьте найденные значения. После подтверждения покажем, чего не хватает.':
-        filled?'Все основные поля заполнены.':hints[kind].join(' ');
+        filled?'Все основные поля заполнены.':untouched?description.dataset.initial:hints[kind].join(' ');
       if(description.textContent!==message)description.textContent=message;
       description.id='hint-'+kind;
       btn.setAttribute('aria-describedby',description.id);
@@ -414,7 +416,9 @@ export function kitPanel(getData,changed){
       }catch(e){warning.textContent=e.message}
     }
   }
+  const headings={_post:'Пост и сведения о декларанте',_crossing:'Ввоз и характеристики автомобиля',_expert:'Документы и платежи'};
   for(const [key,text] of Object.entries(extra)){
+    if(headings[key])grid.append(node('h4',headings[key]));
     const label=node('label',text),input=node('input');
     input.type=dates.has(key)?'date':'text';input.id='kit'+key;input.maxLength=160;
     input.value=getData()[key]||'';
@@ -422,11 +426,12 @@ export function kitPanel(getData,changed){
     label.append(input);grid.append(label);
   }
   panel.append(grid,node('h4','Какие копии приложите самостоятельно?'));
+  const copies=node('div');copies.className='copy-list';panel.append(copies);
   for(const [key,text] of Object.entries({passport:'Паспорт',inn:'Выписка ИНН',contract:'Договор',expert:'Техническое заключение',bank:'Платёж на ЕЛС',util:'Платёж по утильсбору'})){
     const label=node('label',text),input=node('input'),field='_attach_'+key;
     label.className='kit-check';input.type='checkbox';input.checked=getData()[field]==='yes';
     input.onchange=()=>{getData()[field]=input.checked?'yes':'';changed()};
-    label.prepend(input);panel.append(label);
+    label.prepend(input);copies.append(label);
   }
   panel.addEventListener('refresh-payment',check);
   check();
