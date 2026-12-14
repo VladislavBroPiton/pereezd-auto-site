@@ -81,7 +81,7 @@ export function extract(text){
     readPersonalDetails(contract?'Покупатель: '+personal:personal,out);
   }
   const vins=[...new Set(t.toUpperCase().match(/\b[A-HJ-NPR-Z0-9]{17}\b/g)||[])];
-  if(vins.length>1)return {title:'Разные VIN на странице. Разделите документы',out:{}};
+  if(vins.length>1)return {title:'Разные VIN на странице. Разделите документы',out:{},vins};
   if(vins.length)out.vin=vins[0];
   const post=t.match(/(?:таможенный пост|таможенный орган)\s*[: ]+«?([А-ЯЁа-яё -]{3,55}?)»?\s*[,№( ]+\s*(?:код\s*[: ]*)?(\d{8})(?!\d)/iu);
   if(post){out._post=post[1].trim();out._code=post[2]}
@@ -124,6 +124,16 @@ const guideFields={
   inn:['_inn'],expert:['_expert','_mass','_powerKw'],
   bank:['_order','_paid','_utilOrder','_utilPaid']
 };
+const kindNames={passport:'Паспорт',vehicle:'Документ на авто',invoice:'Договор или инвойс',expert:'Заключение',inn:'Выписка ИНН',bank:'Платёжная справка'};
+function comparable(key,value){
+  let s=String(value).normalize('NFC').trim().replace(/\s+/g,' ').toUpperCase();
+  if(['documentNumber','vin','_inn'].includes(key))s=s.replace(/\s/g,'');
+  if(['surname','name','patronymic','buyer'].includes(key))s=s.replace(/Ё/g,'Е');
+  if(['documentDate','manufacture'].includes(key))s=toISO(s);
+  if(['price','engine'].includes(key)&&/^\d+(?:[.,]\d+)?$/.test(s))s=s.replace(',','.').replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'');
+  if(key==='buyer')s=s.split(' ').sort().join(' ');
+  return s;
+}
 const pendingDocs=new Set();
 export function refreshGuide(data){
   const progress=document.getElementById('guide-progress');
@@ -195,14 +205,22 @@ export function setupKitImport(getData,save,today,next){
     try{
       const {readDocument}=await import('./scan/read.js');
       const choices=node('div');
-      const selected=new Map();
+      const selected=new Map(),buyers=[],multipleVins=[];
+      const report=node('section');report.className='document-differences';report.hidden=true;
+      report.setAttribute('role','alert');review.append(report);
       function addPage(file,text){
-        const {title,out,role:detected}=extract(text);
+        const {title,out,role:detected,vins}=extract(text);
         const kind=title==='Банковская справка'?'bank':title==='Выписка ИНН'?'inn':
           title==='Техническое заключение'?'expert':title==='Договор или инвойс'?'invoice':
           /паспорт(?! транспортного)|passport|P</iu.test(text)||out.documentNumber?'passport':
           out.vin||out.make||out.model?'vehicle':'';
         file={name:file.name,kind};
+        if(vins)for(const value of vins)multipleVins.push({value,file});
+        if(kind==='invoice'&&!out.surname){
+          const buyer=text.match(/^(?:покупатель(?:\s*\(фио\))?|buyer(?:'s)?(?:\s+(?:full\s+)?name)?|მყიდველი)[ \t]*[:–-][ \t]*([^\r\n,;]{3,110})/imu);
+          if(buyer)buyers.push({file,value:buyer[1].trim()});
+        }
+        if(kind==='passport'&&out.surname&&out.name)buyers.push({file,value:[out.surname,out.name,out.patronymic].filter(Boolean).join(' ')});
         if(kind&&Object.keys(out).length)pendingDocs.add(kind);
         review.append(node('p',file.name+' · '+title+' · найдено полей: '+Object.keys(out).length));
         if(title!=='Банковская справка'){collect(out,file);return}
@@ -246,10 +264,25 @@ export function setupKitImport(getData,save,today,next){
       }
       function draw(){
         choices.replaceChildren();
-        const controls=new Map();
+        const controls=new Map(),issues=[];
+        const compare=(key,rows)=>{
+          if(!rows.length)return;
+          const values=[...rows];
+          if(initial[key])values.unshift({file:{name:'Сохранённый черновик',kind:initial['_guide_'+key]},value:initial[key]});
+          const unique=new Set(values.map(row=>comparable(key,row.value)));
+          if(unique.size<2)return;
+          const item=node('li'),title=key==='buyer'?'ФИО покупателя':labels[key];
+          item.append(node('strong',title));
+          for(const row of values){
+            const source=[kindNames[row.file.kind],row.file.name].filter(Boolean).join(' · ');
+            item.append(node('div',source+' — '+row.value));
+          }
+          if(controls.has(key))item.append(button('Сверить поле «'+title+'»',()=>controls.get(key).focus()));
+          issues.push({key,item,between:new Set(rows.map(row=>comparable(key,row.value))).size>1});
+        };
         for(const [key,list] of groups){
           if(!list.length)continue;
-          const values=new Set(list.map(x=>x.value));
+          const values=new Set(list.map(x=>comparable(key,x.value)));
           const label=node('label',labels[key]),select=node('select');
           select.dataset.review=list[0].file.kind;
           select.add(new Option(initial[key]?'Оставить в черновике · '+initial[key]:'Пропустить',''));
@@ -261,10 +294,33 @@ export function setupKitImport(getData,save,today,next){
             select.selectedIndex=index+1;
           }
           select.onchange=()=>selected.set(key,list[select.selectedIndex-1]||{});
-          if(values.size>1||initial[key]&&!values.has(initial[key]))label.prepend(node('strong','Расхождение · '));
+          if(values.size>1||initial[key]&&!values.has(comparable(key,initial[key])))label.prepend(node('strong','Расхождение · '));
           controls.set(key,select);label.append(select);choices.append(label);
         }
-        if(!controls.size)return;
+        for(const key of ['vin','surname','name','patronymic','documentNumber','documentDate','_inn','make','model','manufacture','engine','price','currency']){
+          const rows=groups.get(key)||[];
+          compare(key,key==='vin'?rows.concat(multipleVins):rows);
+        }
+        if(buyers.some(row=>row.file.kind==='invoice')){
+          const names=[...buyers];
+          if(initial.surname&&initial.name)names.push({file:{name:'Сохранённый черновик'},value:[initial.surname,initial.name,initial.patronymic].filter(Boolean).join(' ')});
+          compare('buyer',names);
+        }
+        report.replaceChildren();report.hidden=!issues.length;
+        const blocked=issues.some(i=>i.key==='vin'&&(i.between||initial._guide_vin||initial._source_vin));
+        const confirmReview=node('input');confirmReview.type='checkbox';
+        const needsReview=issues.length>0;
+        if(issues.length){
+          const list=node('ul');list.append(...issues.map(i=>i.item));
+          report.append(node('h3','Расхождения в данных — '+issues.length),list);
+          if(blocked)report.append(node('p','VIN различаются. Загрузите документы одного автомобиля отдельно. Данные не перенесены.'));
+          else if(needsReview){
+            const label=node('label','Я сверил расхождения с оригиналами и проверил выбранные значения');
+            label.className='kit-check';label.prepend(confirmReview);report.append(label);
+            choices.onchange=()=>{confirmReview.checked=false};
+          }
+        }
+        if(!controls.size||blocked)return;
         const useToday=node('input');useToday.type='checkbox';useToday.checked=true;
         if(!initial.signedDate){
           const dateLabel=node('label','Дата заполнения — сегодня, '+today().split('-').reverse().join('.'));
@@ -274,6 +330,9 @@ export function setupKitImport(getData,save,today,next){
           choices.prepend(node('strong','Номер платежа ЕЛС отличается от указанного в черновике. Сверьте номер и дату.'));
         }
         choices.append(button('Подтвердить выбранные данные',()=>{
+          if(needsReview&&!confirmReview.checked){
+            status.textContent='Сначала сверьте расхождения с оригиналами.';confirmReview.focus();return;
+          }
           const patch={};
           for(const [key,select] of controls){
             if(!select.value)continue;
@@ -282,7 +341,7 @@ export function setupKitImport(getData,save,today,next){
           }
           const vins=groups.get('vin')||[];
           const target=patch.vin||initial.vin;
-          if(vins.some(x=>x.value!==target)){
+          if(vins.some(x=>!target||comparable('vin',x.value)!==comparable('vin',target))){
             status.textContent='VIN различаются. Загрузите документы одного автомобиля отдельно.';return;
           }
           if(!Object.keys(patch).length){status.textContent='Выберите значения для переноса.';return}
@@ -296,7 +355,7 @@ export function setupKitImport(getData,save,today,next){
             const source=groups.get(chosen[0])[controls.get(chosen[0]).selectedIndex-1].file;
             for(const k of keys){
               const value=groups.get(k)?.find(x=>x.file===source)?.value;
-              if((value&&value!==(patch[k]||initial[k]))||(patch[k]&&!value)){
+              if((value&&comparable(k,value)!==comparable(k,patch[k]||initial[k]))||(patch[k]&&!value)){
                 status.textContent='Выберите связанные реквизиты из одного документа.';return;
               }
             }
@@ -320,7 +379,9 @@ export function setupKitImport(getData,save,today,next){
         }));
       }
       if(skipped===files.length){status.textContent='Снимки пропущены. Выберите другие файлы.';return}
-      draw();refreshGuide(getData());status.textContent=(skipped?'Пропущено снимков — '+skipped+'. ':'')+'Сверьте значения с оригиналами. Проверьте назначение платежа, если загрузили справку.';
+      draw();refreshGuide(getData());
+      const message=report.hidden?'Сверьте значения с оригиналами. Проверьте назначение платежа, если загрузили справку.':'Проверьте расхождения перед переносом данных.';
+      status.textContent=(skipped?'Пропущено снимков — '+skipped+'. ':'')+message;
     }catch(e){status.textContent=e.message}
     finally{input.disabled=false;choose.disabled=false;input.value=''}
   };
