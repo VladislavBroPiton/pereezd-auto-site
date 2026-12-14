@@ -119,6 +119,46 @@ export function extract(text){
   return {title:expert?'Техническое заключение':contract?'Договор или инвойс':'Личный документ или сведения об авто',out};
 }
 
+const guideFields={
+  passport:['surname','name','documentNumber','documentDate','address'],
+  vehicle:['vin','make','model','manufacture','engine'],
+  invoice:['price','currency'],inn:['_inn'],expert:['_expert','_mass','_powerKw'],
+  bank:['_order','_paid','_utilOrder','_utilPaid']
+};
+const pendingDocs=new Set();
+export function refreshGuide(data){
+  const progress=document.getElementById('guide-progress');
+  if(!progress)return;
+  let done=0;
+  for(const btn of document.querySelectorAll('#upload-guide [data-doc]')){
+    const kind=btn.dataset.doc,keys=guideFields[kind];
+    const main=['passport','vehicle','invoice'].includes(kind);
+    const imported=Object.keys(data).some(key=>{
+      if(!data[key])return false;
+      if(data['_guide_'+key]===kind)return true;
+      const raw=data['_source_'+key];
+      if(!raw)return false;
+      try{return JSON.parse(raw)?.kind===kind}catch{return false}
+    });
+    const filled=keys.every(key=>data[key]?.trim());
+    const state=pendingDocs.has(kind)?'review':imported?'done':filled?'filled':'add';
+    const text={review:'Сверить',done:'✓ Распознано',filled:'Данные введены',add:main?'＋ Загрузить':'＋ Добавить'}[state];
+    if(main&&imported)done++;
+    btn.hidden=false;btn.dataset.state=state;
+    if(btn.textContent!==text)btn.textContent=text;
+    const title=btn.closest('li').querySelector('strong')?.textContent||btn.parentElement.firstChild.textContent;
+    btn.setAttribute('aria-label',title+' — '+text+(state==='done'||state==='filled'?'. Загрузить другой файл':''));
+    btn.onclick=()=>{
+      if(state!=='review'){document.getElementById('choose-kit').click();return}
+      const host=document.getElementById('kit-import');host.open=true;
+      const target=host.querySelector('[data-review="'+kind+'"]')||host;
+      target.scrollIntoView({block:'center'});target.focus({preventScroll:true});
+    };
+  }
+  const msg='Основные документы с подтверждёнными данными — '+done+' из 3. Галочка означает, что перенесены данные из документа.';
+  if(progress.textContent!==msg)progress.textContent=msg;
+}
+
 export function setupKitImport(getData,save,today,next){
   const host=document.querySelector('#kit-import'),input=host.querySelector('input'),status=node('p'),review=node('div');
   status.setAttribute('role','status');
@@ -130,9 +170,13 @@ export function setupKitImport(getData,save,today,next){
   input.onchange=async()=>{
     const files=[...input.files];
     if(!files.length)return;
+    if(pendingDocs.size&&!confirm('Новая загрузка заменит данные, которые ещё не подтверждены. Продолжить?')){
+      input.value='';return;
+    }
     host.scrollIntoView({block:'start'});
     review.replaceChildren();
-    input.disabled=true;
+    pendingDocs.clear();refreshGuide(getData());
+    input.disabled=true;choose.disabled=true;
     const groups=new Map(),initial={...getData()};
     try{
       const {readDocument}=await import('./scan/read.js');
@@ -140,9 +184,16 @@ export function setupKitImport(getData,save,today,next){
       const selected=new Map();
       function addPage(file,text){
         const {title,out,role:detected}=extract(text);
+        const kind=title==='Банковская справка'?'bank':title==='Выписка ИНН'?'inn':
+          title==='Техническое заключение'?'expert':title==='Договор или инвойс'?'invoice':
+          /паспорт(?! транспортного)|passport|P</iu.test(text)||out.documentNumber?'passport':
+          out.vin||out.make||out.model?'vehicle':'';
+        file={name:file.name,kind};
+        if(kind&&Object.keys(out).length)pendingDocs.add(kind);
         review.append(node('p',file.name+' · '+title+' · найдено полей: '+Object.keys(out).length));
         if(title!=='Банковская справка'){collect(out,file);return}
         const role=node('select');
+        role.dataset.review='bank';
         role.add(new Option('Укажите назначение платежа',''));
         role.add(new Option('Пополнение ЕЛС','els'));
         role.add(new Option('Утилизационный сбор','util'));
@@ -181,6 +232,7 @@ export function setupKitImport(getData,save,today,next){
           if(!list.length)continue;
           const values=new Set(list.map(x=>x.value));
           const label=node('label',labels[key]),select=node('select');
+          select.dataset.review=list[0].file.kind;
           select.add(new Option(initial[key]?'Оставить в черновике · '+initial[key]:'Пропустить',''));
           for(const {file,value} of list)select.add(new Option(value+' · '+file.name,value));
           if(values.size===1&&!initial[key])select.selectedIndex=1;
@@ -231,16 +283,24 @@ export function setupKitImport(getData,save,today,next){
             }
           }
           if(!initial.signedDate&&!getData().signedDate&&useToday.checked)patch.signedDate=today();
+          const countImported=Object.keys(patch).length;
+          for(const [key,select] of controls){
+            if(!select.value)continue;
+            const kind=groups.get(key)[select.selectedIndex-1].file.kind;
+            if(kind||initial['_guide_'+key])patch['_guide_'+key]=kind;
+          }
+          pendingDocs.clear();
           save(patch);
+          refreshGuide(getData());
           review.replaceChildren();
           const count=fields.filter(f=>f.required&&!getData()[f.key]?.trim()).length;
-          status.textContent='Подтверждено полей: '+Object.keys(patch).length+'.';
+          status.textContent='Подтверждено полей: '+countImported+'.';
           review.append(button(count?'Заполнить оставшиеся поля · '+count:'Перейти к проверке',next));
         }));
       }
-      draw();status.textContent='Сверьте значения с оригиналами. Проверьте назначение платежа, если загрузили справку.';
+      draw();refreshGuide(getData());status.textContent='Сверьте значения с оригиналами. Проверьте назначение платежа, если загрузили справку.';
     }catch(e){status.textContent=e.message}
-    finally{input.disabled=false;input.value=''}
+    finally{input.disabled=false;choose.disabled=false;input.value=''}
   };
 }
 function download(bytes,name){
@@ -267,7 +327,7 @@ export function kitPanel(getData,changed){
     const label=node('label',text),input=node('input');
     input.type=dates.has(key)?'date':'text';input.id='kit'+key;input.maxLength=160;
     input.value=getData()[key]||'';
-    input.oninput=()=>{getData()[key]=input.value;changed();check()};
+    input.oninput=()=>{getData()[key]=input.value;if(getData()['_guide_'+key])getData()['_guide_'+key]='';changed();check()};
     label.append(input);grid.append(label);
   }
   panel.append(grid,node('h4','Какие копии приложите самостоятельно?'));

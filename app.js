@@ -2,7 +2,7 @@ import './action-help.js';
 import {exampleDraft} from './example-draft.js';
 const training=new URLSearchParams(location.search).get('sample')==='1'&&!location.hash;
 const sampleSlot='ptd-training-v1';
-import {setupKitImport,kitPanel,extra} from './kit.js';
+import {setupKitImport,kitPanel,extra,refreshGuide} from './kit.js';
 import {estimatePanel} from './customs.js';
 ﻿import {fields, printForm} from './form.js';
 import {setupImport} from './import-ui.js';
@@ -82,6 +82,7 @@ function completion(){
   el('reuse').disabled=!ownerKeys.some(f=>data[f.key]);
   refreshGaps();
   pageChecklist(el('page-list'),data);
+  refreshGuide(data);
   let reminder=el('registration-reminder');
   if(!reminder){
     reminder=document.createElement('button');reminder.id='registration-reminder';reminder.type='button';
@@ -177,7 +178,7 @@ function render(){
     if(f.pattern)input.pattern=f.pattern;if(f.placeholder)input.placeholder=f.placeholder;
     if(input.type==='number'){input.min=f.key==='price'?'0.01':'0';input.step=f.key==='price'?'any':'1'}
     input.required=!!f.required;input.value=data[f.key]??'';
-    input.oninput=()=>{data[f.key]=input.value;data._resume=f.key;data['_excerpt_'+f.key]='';if(data['_source_'+f.key])data['_source_'+f.key]='';if(data._gel&&['price','currency'].includes(f.key))data._gel='';changed()};
+    input.oninput=()=>{data[f.key]=input.value;if(data['_guide_'+f.key])data['_guide_'+f.key]='';data._resume=f.key;data['_excerpt_'+f.key]='';if(data['_source_'+f.key])data['_source_'+f.key]='';if(data._gel&&['price','currency'].includes(f.key))data._gel='';changed()};
     label.append(input);el('inputs').append(label);
     if(!training&&photoField(f.key)){
       const button=document.createElement('button');button.type='button';button.className='field-photo-link';button.textContent='Доснять телефоном';
@@ -226,7 +227,7 @@ async function read(){
 async function mergeRemote(){
   const remote=await read();if(remote.version===version)return;
   const keys=new Set([...Object.keys(base),...Object.keys(data),...Object.keys(remote.data)]);
-  const syncLabel=k=>Object.hasOwn(extra,k)?extra[k]:k==='_powerKw'?'Мощность, кВт':metadataLabel(k);
+  const syncLabel=k=>k.startsWith('_guide_')?'Документ для автозаполнения':Object.hasOwn(extra,k)?extra[k]:k==='_powerKw'?'Мощность, кВт':metadataLabel(k);
   const synced=[...fields,...Array.from(keys).filter(k=>syncLabel(k)).map(key=>({key,label:syncLabel(key)}))];
   const clashes=synced.filter(f=>f.key!=='_resume'&&data[f.key]!==base[f.key]&&remote.data[f.key]!==base[f.key]&&data[f.key]!==remote.data[f.key]);
   const merged={...remote.data};for(const f of synced)if(data[f.key]!==base[f.key])merged[f.key]=data[f.key];
@@ -401,6 +402,7 @@ async function init(){
   if(!fresh)remember();
   const applyValues=(values,persist=false)=>{
     if(values._fieldPhoto){const f=fields.find(f=>Object.hasOwn(values,f.key));if(f)values['_photoEvent_'+f.key]=values._fieldPhoto}
+    for(const key of Object.keys(values))if(data['_guide_'+key])values['_guide_'+key]='';
     journal(data,values);values._resume=fields.find(f=>Object.hasOwn(values,f.key))?.key||'';
     Object.assign(data,values);changed();const field=fields.find(f=>Object.hasOwn(values,f.key));go(groups.indexOf(field.group));
     issue('');el('scan-feedback').textContent='Добавлено полей: '+fields.filter(f=>Object.hasOwn(values,f.key)).length+'. Можно выбрать следующий документ.';

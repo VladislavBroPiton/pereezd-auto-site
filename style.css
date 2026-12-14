@@ -61,3 +61,12 @@ a.brand{color:inherit;text-decoration:none}a.brand:focus-visible{outline:2px sol
 .guide-list strong::before{content:counter(guide);display:inline-block;background:#193a32;color:white;width:1.5em;line-height:1.5;text-align:center;border-radius:50%;margin-right:8px}
 @media(max-width:800px){.guide-list{grid-template-columns:1fr;gap:8px}.guide-list li{padding:12px}#choose-kit{width:100%}}
 main:has(#editor[hidden]) #choose-kit{display:none}
+
+.extra-docs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:0;list-style:none;margin:0 0 16px}
+.extra-docs li,.guide-list li{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.extra-docs li{padding:0 12px}
+#upload-guide .doc-state{margin-top:auto;white-space:normal;min-height:44px;padding:7px 12px;border-radius:12px;font-size:.9rem}
+#upload-guide .doc-state[data-state=done]{background:#12613d;color:white}
+#upload-guide .doc-state[data-state=review]{background:#fff0c8;color:#654300;border-color:#a17818}
+#guide-progress{font-weight:600}
+@media(max-width:800px){.extra-docs{grid-template-columns:1fr}.extra-docs li{flex-direction:row;align-items:center;justify-content:space-between;padding:0;gap:8px}.extra-docs button{flex-shrink:0;max-width:48%}}
