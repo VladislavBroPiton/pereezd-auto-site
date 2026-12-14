@@ -183,7 +183,7 @@ export function refreshGuide(data){
   if(progress.textContent!==msg)progress.textContent=msg;
 }
 
-export function setupKitImport(getData,save,today,next){
+export function setupKitImport(getData,save,today,next,onReview=()=>{}){
   const host=document.querySelector('#kit-import'),input=host.querySelector('input'),status=node('p'),review=node('div');
   status.setAttribute('role','status');
   host.append(status,review);
@@ -199,7 +199,7 @@ export function setupKitImport(getData,save,today,next){
     }
     host.scrollIntoView({block:'start'});
     review.replaceChildren();
-    pendingDocs.clear();refreshGuide(getData());
+    pendingDocs.clear();onReview('');refreshGuide(getData());
     input.disabled=true;choose.disabled=true;
     const groups=new Map(),initial={...getData()};
     try{
@@ -320,6 +320,8 @@ export function setupKitImport(getData,save,today,next){
             choices.onchange=()=>{confirmReview.checked=false};
           }
         }
+        const task=blocked?'Проверить разные VIN':needsReview?'Сверить расхождения':controls.size?'Подтвердить данные документов':review.querySelector('select[data-review=bank]')?'Уточнить назначение платежа':'';
+        onReview(task);
         if(!controls.size||blocked)return;
         const useToday=node('input');useToday.type='checkbox';useToday.checked=true;
         if(!initial.signedDate){
@@ -367,7 +369,7 @@ export function setupKitImport(getData,save,today,next){
             const kind=groups.get(key)[select.selectedIndex-1].file.kind;
             if(kind||initial['_guide_'+key])patch['_guide_'+key]=kind;
           }
-          pendingDocs.clear();
+          pendingDocs.clear();onReview('');
           save(patch);
           review.replaceChildren();
           const count=fields.filter(f=>f.required&&!getData()[f.key]?.trim()).length;
@@ -380,6 +382,12 @@ export function setupKitImport(getData,save,today,next){
       }
       if(skipped===files.length){status.textContent='Снимки пропущены. Выберите другие файлы.';return}
       draw();refreshGuide(getData());
+      if(review.querySelector('select')||!report.hidden){
+        review.append(button('Отменить эту загрузку',()=>{
+          pendingDocs.clear();review.replaceChildren();onReview('');refreshGuide(getData());
+          status.textContent='Загрузка отменена. Данные в декларации сохранены без изменений.';
+        }));
+      }
       const message=report.hidden?'Сверьте значения с оригиналами. Проверьте назначение платежа, если загрузили справку.':'Проверьте расхождения перед переносом данных.';
       status.textContent=(skipped?'Пропущено снимков — '+skipped+'. ':'')+message;
     }catch(e){status.textContent=e.message}

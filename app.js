@@ -16,7 +16,7 @@ import {setupIntake} from './intake.js';
 import {pdfValues,reviewExtras,metadataLabel} from './return-review.js';
 import {setupBatch} from './batch.js';
 import {setupGaps} from './gaps.js';
-import {setupCars,trackCar,forgetCar,pageChecklist,finishPanel,finalIssues} from './journey.js';
+import {setupCars,trackCar,forgetCar,pageChecklist,finishPanel,finalIssues,declarationProgress} from './journey.js';
 const el=id=>document.getElementById(id);
 const groups=[...new Set(fields.map(f=>f.group)), 'Проверка и печать'];
 const encoder=new TextEncoder(), decoder=new TextDecoder();
@@ -73,7 +73,37 @@ function modal(title,message,action,callback){
 }
 el('close').onclick=()=>el('modal').close();
 function missingFields(){return fields.filter(f=>f.required&&!String(data[f.key]??'').trim())}
+let reviewTask='',lastProgress='';
+function refreshReadiness(){
+  const {actions,percent,valid,total}=declarationProgress(data,reviewTask);
+  const signature=JSON.stringify([actions,percent,valid]);
+  if(signature===lastProgress)return;
+  lastProgress=signature;
+  el('readiness').hidden=false;
+  el('ready-percent').textContent=percent+'%';
+  el('ready-bar').value=percent;
+  el('ready-note').textContent=actions.length?'Обязательные поля без ошибок — '+valid+' из '+total:'Все обязательные поля заполнены. Сверьте декларацию перед скачиванием.';
+  const visit=key=>{
+    if(key!=='review'){focusField(key);return}
+    const kit=el('kit-import');kit.open=true;
+    const target=kit.querySelector('.document-differences:not([hidden]),[data-review]')||kit;
+    if(target.tagName!=='SELECT')target.tabIndex=-1;
+    target.scrollIntoView({block:'center'});target.focus({preventScroll:true});
+  };
+  const next=el('ready-next'),details=el('ready-details');
+  const start=!valid&&!reviewTask&&!finalIssues(data).length;
+  next.textContent=start?'Загрузить документы':actions.length?(reviewTask||'Продолжить заполнение'):'Проверить декларацию';
+  next.onclick=()=>start?el('choose-kit').click():actions.length?visit(actions[0].key):go(groups.length-1);
+  details.hidden=!actions.length;
+  details.querySelector('summary').textContent='Осталось действий — '+actions.length;
+  el('ready-actions').replaceChildren(...actions.map(({key,text})=>{
+    const li=document.createElement('li'),button=document.createElement('button');
+    button.type='button';button.textContent=text;button.dataset.task=key;
+    button.onclick=()=>visit(key);li.append(button);return li;
+  }));
+}
 function completion(){
+  refreshReadiness();
   refreshOverview();
   refreshActions();
   const missing=missingFields().length,total=fields.filter(f=>f.required).length;
@@ -416,7 +446,7 @@ async function init(){
     }
     Object.assign(data,patch);
     changed();render();
-  },localDate,()=>el('missing').click());
+  },localDate,()=>el('missing').click(),task=>{reviewTask=task;refreshReadiness()});
   setupImport(()=>data,applyValues);
   refreshActions=setupActions(()=>data,values=>{Object.assign(data,values);changed();render()},focusField);
   const openBatch=setupBatch(()=>data,applyValues,{getSecret:()=>secret,ensureDraft:async()=>{

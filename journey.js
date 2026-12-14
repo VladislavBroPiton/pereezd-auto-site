@@ -94,6 +94,20 @@ export function finalIssues(data){
   ])if(has(data,key)&&!valid(Number(data[key])))problems.push([key,msg]);
   return problems;
 }
+export function declarationProgress(data,review=''){
+  const errors=new Map(finalIssues(data));
+  const actions=[];
+  if(review)actions.push({key:'review',text:review});
+  for(const [key,text] of errors)actions.push({key,text});
+  for(const field of required){
+    if(!has(data,field.key)&&!errors.has(field.key)){
+      actions.push({key:field.key,text:'Заполнить поле «'+field.label+'»'});
+    }
+  }
+  const valid=required.filter(f=>has(data,f.key)&&!errors.has(f.key)).length;
+  const percent=Math.round(100*valid/(valid+actions.length));
+  return {actions,percent,valid,total:required.length};
+}
 export function finishPanel(data,focus){
   const host=el('section','');host.className='finish-panel wide';
   const issues=finalIssues(data),empty=required.filter(f=>!has(data,f.key));
