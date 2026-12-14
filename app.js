@@ -1,3 +1,4 @@
+import './action-help.js';
 import {setupKitImport,kitPanel} from './kit.js';
 import {estimatePanel} from './customs.js';
 ﻿import {fields, printForm} from './form.js';

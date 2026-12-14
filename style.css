@@ -29,3 +29,23 @@ a.brand{color:inherit;text-decoration:none}a.brand:focus-visible{outline:2px sol
 .kit [role=status]{font-weight:600}
 .kit summary{cursor:pointer;font-weight:650}
 .kit-actions{margin-top:14px}
+#action-help {
+  position:fixed;
+  z-index:2147483647;
+  width:max-content;
+  max-width:min(340px,calc(100vw - 20px));
+  box-sizing:border-box;
+  padding:12px 15px;
+  color:#fff;
+  background:#163c33;
+  border:1px solid #487568;
+  border-radius:10px;
+  box-shadow:0 6px 22px #102e282b;
+  font:normal 15px/1.45 system-ui,sans-serif;
+  text-align:left;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+@media (pointer:coarse){
+  button,#customs-payments a{-webkit-touch-callout:none;user-select:none}
+}
