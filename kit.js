@@ -8,7 +8,7 @@ export const extra={
  _crossing:'Дата пересечения границы',_category:'Категория ТС',_motorId:'Модель и номер двигателя',_fuel:'Тип двигателя по документу',_mass:'Максимальная масса, кг',_pts:'ПТС или ЭПТС при наличии',_tpo:'Номер ТПО при наличии',
  _expert:'Номер технического заключения',_contract:'Номер договора',_order:'Номер платёжного поручения ЕЛС',_orderDate:'Дата платежа ЕЛС',_paid:'Сумма пополнения ЕЛС, ₽',_utilOrder:'Номер платежа по утильсбору',_utilPaid:'Сумма платежа по утильсбору, ₽'
 };
-const labels={...Object.fromEntries(fields.map(f=>[f.key,f.label])),...extra,_powerKw:'Мощность, кВт'};
+export const labels={...Object.fromEntries(fields.map(f=>[f.key,f.label])),...extra,_powerKw:'Мощность, кВт'};
 const node=(tag,text='')=>{const el=document.createElement(tag);el.textContent=text;return el};
 const button=(title,fn)=>{const el=node('button',title);el.type='button';el.onclick=fn;return el};
 const dates=new Set(['_orderDate','_crossing','documentDate']);
@@ -72,7 +72,7 @@ export function extract(text){
     return {title:'Выписка ИНН',out};
   }
   if(!expert){
-    const type=contract?'invoice':/паспорт|passport|P</iu.test(t)?'passport':'vehicle';
+    const type=contract?'invoice':/паспорт(?! транспортного)|passport|P<|адрес регистрации|место жительства|фамилия|surname|дата выдачи паспорта/iu.test(t)?'passport':'vehicle';
     const parsed=parseDocument(text,type);
     for(const c of parsed.candidates)if(labels[c.key]&&parsed.candidates.filter(x=>x.key===c.key).length===1)out[c.key]=c.value;
   }
@@ -124,8 +124,8 @@ const guideFields={
   inn:['_inn'],expert:['_expert','_mass','_powerKw'],
   bank:['_order','_paid','_utilOrder','_utilPaid']
 };
-const kindNames={passport:'Паспорт',vehicle:'Документ на авто',invoice:'Договор или инвойс',expert:'Заключение',inn:'Выписка ИНН',bank:'Платёжная справка'};
-function comparable(key,value){
+export const kindNames={passport:'Паспорт',vehicle:'Документ на авто',invoice:'Договор или инвойс',expert:'Заключение',inn:'Выписка ИНН',bank:'Платёжная справка'};
+export function comparable(key,value){
   let s=String(value).normalize('NFC').trim().replace(/\s+/g,' ').toUpperCase();
   if(['documentNumber','vin','_inn'].includes(key))s=s.replace(/\s/g,'');
   if(['surname','name','patronymic','buyer'].includes(key))s=s.replace(/Ё/g,'Е');
@@ -181,7 +181,7 @@ export function refreshGuide(data){
       target.scrollIntoView({block:'center'});target.focus({preventScroll:true});
     };
   }
-  const msg='Заполнено разделов — '+done+' из 3. Недостающие сведения можно ввести вручную.';
+  const msg='Заполнено разделов — '+done+' из 3. Если данных не хватает, добавьте ещё одну страницу.';
   if(progress.textContent!==msg)progress.textContent=msg;
 }
 
@@ -400,7 +400,7 @@ function download(bytes,name){
   const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
   const link=node('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
-export function kitPanel(getData,changed){
+export function kitPanel(getData,changed,upload){
   const panel=node('section');panel.className='journey wide kit';panel.id='kit-panel';
   panel.append(node('h3','Комплект для таможни'),node('p','Заполните недостающие реквизиты. Название поста укажите без слов «таможенный пост». Дата заявлений и расчёта берётся из раздела «Поездка».'));
   const grid=node('div');grid.className='kit-grid';
@@ -425,6 +425,15 @@ export function kitPanel(getData,changed){
     input.oninput=()=>{getData()[key]=input.value;if(getData()['_guide_'+key])getData()['_guide_'+key]='';changed();check()};
     label.append(input);grid.append(label);
   }
+  if(upload){
+    panel.querySelector('p').textContent='Реквизиты заполняются по документам. Если чего-то не хватает, добавьте документ с нужными сведениями.';
+    for(const input of grid.querySelectorAll('input')){
+      const value=node('span',input.value||'Нет в документах');
+      if(!input.value)value.className='absent';
+      input.replaceWith(value);
+    }
+    panel.append(button('Добавить подтверждающие документы',upload));
+  }
   panel.append(grid,node('h4','Какие копии приложите самостоятельно?'));
   const copies=node('div');copies.className='copy-list';panel.append(copies);
   for(const [key,text] of Object.entries({passport:'Паспорт',inn:'Выписка ИНН',contract:'Договор',expert:'Техническое заключение',bank:'Платёж на ЕЛС',util:'Платёж по утильсбору'})){
@@ -447,7 +456,7 @@ export function kitPanel(getData,changed){
         download(archive(files),'Комплект для таможни.zip');
       }else download(await buildFile(index,snapshot),names[index]);
       status.textContent='Файлы подготовлены для скачивания.';
-    }catch(e){status.textContent=e.message}
+    }catch(e){status.textContent=upload?e.message.replace('Заполните поле','В документах не найдено поле'):e.message}
   };
   const all=button('Сформировать все документы',()=>output(null));all.className='primary';
   const details=node('details');details.append(node('summary','Скачать по отдельности'));

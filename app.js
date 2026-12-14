@@ -1,7 +1,12 @@
 import './action-help.js';
 import {exampleDraft} from './example-draft.js';
 const training=new URLSearchParams(location.search).get('sample')==='1'&&!location.hash;
-const sampleSlot='ptd-training-v1';
+const emptyTrial=training&&new URLSearchParams(location.search).get('empty')==='1';
+const automatic=!training||emptyTrial;
+const sampleSlot=emptyTrial?'ptd-upload-trial-v1':'ptd-training-v1';
+import {setupAutomatic,valuesList,questionSource} from './automatic.js';
+import {pageHints} from './journey.js';
+let uploader;
 import {setupKitImport,kitPanel,extra,refreshGuide} from './kit.js';
 import {estimatePanel} from './customs.js';
 ﻿import {fields, printForm} from './form.js';
@@ -74,7 +79,7 @@ function modal(title,message,action,callback){
 el('close').onclick=()=>el('modal').close();
 function missingFields(){return fields.filter(f=>f.required&&!String(data[f.key]??'').trim())}
 let stage=1,reviewPage=0;
-const stageSlot=()=> 'ptd-wizard:'+(training?'sample':endpoint.split('/').pop());
+const stageSlot=()=> 'ptd-wizard:'+(training?sampleSlot:endpoint.split('/').pop());
 function displayStage(){
   const wizard=el('wizard');
   wizard.hidden=false;
@@ -83,8 +88,8 @@ function displayStage(){
     if(+button.dataset.stage===stage)button.setAttribute('aria-current','step');
     else button.removeAttribute('aria-current');
   }
-  el('manual-start').hidden=false;
-  el('manual-start').textContent=fields.some(f=>data[f.key])?'К проверке данных':'Заполнить вручную';
+  el('manual-start').hidden=automatic&&!fields.some(f=>data[f.key]);
+  el('manual-start').textContent=automatic||fields.some(f=>data[f.key])?'К проверке данных':'Заполнить вручную';
   try{sessionStorage.setItem(stageSlot(),JSON.stringify([stage,reviewPage]))}catch{}
 }
 function openStage(target){
@@ -103,7 +108,12 @@ for(const button of el('wizard').querySelectorAll('button'))button.onclick=()=>o
 el('manual-start').onclick=()=>openStage(2);
 let reviewTask='',lastProgress='';
 function refreshReadiness(){
-  const {actions,percent,valid,total}=declarationProgress(data,reviewTask);
+  const progress=declarationProgress(data,reviewTask);
+  const {percent,valid,total}=progress;
+  const actions=automatic?[...new Map(progress.actions.filter(item=>item.key!=='signedDate'||progress.actions.length===1).map(item=>{
+    const text=item.key==='review'?item.text:questionSource(item.key);
+    return [text,{key:item.key,text:item.key==='review'?text:item.key==='signedDate'?'Подставить сегодняшнюю дату':'Добавить документ · '+text}];
+  })).values()]:progress.actions;
   const signature=JSON.stringify([stage,actions,percent,valid]);
   if(signature===lastProgress)return;
   lastProgress=signature;
@@ -112,7 +122,8 @@ function refreshReadiness(){
   el('ready-bar').value=percent;
   el('ready-note').textContent=actions.length?'Обязательные поля без ошибок — '+valid+' из '+total:'Все обязательные поля заполнены. Сверьте декларацию перед скачиванием.';
   const visit=key=>{
-    if(key!=='review'&&!reviewTask){focusField(key);return}
+    if(automatic&&key==='signedDate'&&!reviewTask){data.signedDate=localDate();changed();render();return}
+    if(key!=='review'&&!reviewTask){if(automatic)uploader.pick();else focusField(key);return}
     openStage(1);
     const kit=el('kit-import');kit.open=true;
     const target=kit.querySelector('.document-differences:not([hidden]),[data-review]')||kit;
@@ -122,6 +133,7 @@ function refreshReadiness(){
   const next=el('ready-next'),details=el('ready-details');
   const start=!valid&&!reviewTask&&!finalIssues(data).length;
   next.textContent=start?'Загрузить документы':actions.length?(reviewTask||'Продолжить заполнение'):stage===1?'Проверить декларацию':stage===2?'К расчёту платежей':'К документам';
+  if(automatic&&actions.length&&!reviewTask)next.textContent=actions[0].key==='signedDate'?actions[0].text:start?'Загрузить документы':'Добавить страницы';
   next.hidden=stage===4&&!actions.length;
   next.onclick=()=>{
     if(start){openStage(1);el('choose-kit').click()}
@@ -142,7 +154,7 @@ function completion(){
   refreshActions();
   const missing=missingFields().length,total=fields.filter(f=>f.required).length;
   el('completion').textContent='Обязательные поля: '+(total-missing)+' из '+total;
-  el('missing').textContent=missing?'К незаполненному полю':'Перейти к проверке';
+  el('missing').textContent=missing?(automatic?'Добавить страницы':'К незаполненному полю'):'К расчёту';
   el('reuse').disabled=!ownerKeys.some(f=>data[f.key]);
   refreshGaps();
   pageChecklist(el('page-list'),data);
@@ -160,6 +172,7 @@ function changed(){
   dirty=true;completion();status('Есть изменения');clearTimeout(timer);timer=setTimeout(()=>serial(save),450);
 }
 el('missing').onclick=()=>{
+  if(automatic){if(missingFields().length)uploader.pick();else openStage(3);return}
   const f=missingFields()[0];if(!f){openStage(3);return}go(groups.indexOf(f.group));
   if(f)el('field-'+f.key).focus();
 };
@@ -178,7 +191,11 @@ function paymentPanel(draft,onChange){
   link.textContent='Перейти в личный кабинет ФТС ↗';
   const note=document.createElement('p');
   note.textContent='Личные отметки по квитанциям сохраняются в черновике. Сервис не проверяет зачисление денег.';
-  panel.append(heading,estimatePanel(draft,onChange));
+  panel.append(heading,estimatePanel(draft,onChange,automatic));
+  if(automatic){
+    const add=document.createElement('button');add.textContent='Добавить техническое заключение';add.onclick=uploader.pick;
+    panel.append(add);
+  }
   if(training){
     hint.textContent='Учебный расчёт. Реальные платежи в примере отключены. Можно потренироваться отмечать полученные квитанции.';
     panel.append(hint);
@@ -294,6 +311,30 @@ function render(){
     el('counter').textContent='Шаг '+stage+' из 4';
     el('heading').textContent=stage===3?'Расчёт платежей':'Получение документов';
   }
+  if(automatic&&!last){
+    el('question-mode').hidden=true;
+    const block=document.createElement('div');block.className='wide automatic-data';
+    const keys=fields.filter(f=>f.group===groups[page]).map(f=>f.key);
+    if(page===0)keys.push('_issuer','_inn');
+    if(page===1)keys.push('_powerKw','_fuel','_category','_mass','_motorId');
+    if(page===2)keys.push('_crossing','_post','_code');
+    block.append(valuesList(data,keys));
+    const hints=pageHints(data);
+    for(const text of (page===0?hints.passport:page===1?[...hints.vehicle,...hints.invoice]:[])){
+      const message=document.createElement('p');message.textContent=text;block.append(message);
+    }
+    if(page===2){
+      const note=document.createElement('p');note.textContent='Дата заполнения ставится автоматически при первом распознавании. Дата пересечения границы берётся только из документа.';
+      block.append(note);
+    }
+    const add=document.createElement('button');add.textContent='Добавить страницу документа';add.onclick=uploader.pick;block.append(add);
+    if(page===0&&keys.some(k=>data['_guide_'+k]==='passport')){
+      const retry=document.createElement('button');retry.textContent='Заменить паспорт по новому снимку';
+      retry.onclick=uploader.replacePassport;block.append(retry);
+    }
+    el('inputs').append(block);
+    return;
+  }
   if(stage===3){
     el('next').textContent='К получению документов';
     el('inputs').append(paymentPanel(data,changed));
@@ -304,7 +345,11 @@ function render(){
     for(const f of fields){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=f.label;dd.textContent=data[f.key]||'—';dl.append(dt,dd)}
     const panel=finishPanel(data,focusField);panel.querySelector('h3').after(el('next'));
     const all=document.createElement('details'),summary=document.createElement('summary');all.className='wide';summary.textContent='Все сведения декларации';all.append(summary,dl);
-    el('inputs').append(panel,kitPanel(()=>data,changed),reviewExtras(data,(values,redraw)=>{Object.assign(data,values);changed();if(redraw)render()}),all);return;
+    if(automatic){
+      for(const b of panel.querySelectorAll('button:not(#next)'))if(b.textContent.startsWith('Заполнить:'))b.textContent=b.textContent.replace('Заполнить:','Загрузить страницу для поля');
+      el('inputs').append(panel,kitPanel(()=>data,changed,uploader.pick),all);
+    }else el('inputs').append(panel,kitPanel(()=>data,changed),reviewExtras(data,(values,redraw)=>{Object.assign(data,values);changed();if(redraw)render()}),all);
+    return;
   }
   for(const f of fields.filter(f=>f.group===groups[page])){
     const label=document.createElement('label'),input=document.createElement(f.options?'select':f.type==='textarea'?'textarea':'input');
@@ -339,7 +384,7 @@ function render(){
 function go(i){
   if(i===groups.length-1){openStage(4);return}
   stage=2;reviewPage=page=i;render();el('heading').scrollIntoView({block:'nearest'})}
-function focusField(key){const f=fields.find(field=>field.key===key);if(f){go(groups.indexOf(f.group));filterQuestions(key);el('field-'+key).focus()}}
+function focusField(key){if(automatic){uploader.pick();return}const f=fields.find(field=>field.key===key);if(f){go(groups.indexOf(f.group));filterQuestions(key);el('field-'+key).focus()}}
 el('back').onclick=()=>stage>2?openStage(stage-1):page?go(page-1):openStage(1);
 el('next').onclick=async()=>{
   if(stage===3){openStage(4);return}
@@ -348,6 +393,7 @@ el('next').onclick=async()=>{
   for(const f of fields){
     const value=data[f.key]??'';
     if((f.required&&!value.trim())||(value&&f.pattern&&!new RegExp('^(?:'+f.pattern+')$').test(value))){
+      if(automatic){uploader.pick();return}
       go(groups.indexOf(f.group));const input=el('field-'+f.key);input.focus();input.reportValidity();return
     }
   }
@@ -376,7 +422,7 @@ async function read(){
 async function mergeRemote(){
   const remote=await read();if(remote.version===version)return;
   const keys=new Set([...Object.keys(base),...Object.keys(data),...Object.keys(remote.data)]);
-  const syncLabel=k=>k.startsWith('_guide_')?'Документ для автозаполнения':Object.hasOwn(extra,k)?extra[k]:k==='_powerKw'?'Мощность, кВт':metadataLabel(k);
+  const syncLabel=k=>k==='_motor'?'Тип двигателя':k.startsWith('_guide_')?'Документ для автозаполнения':Object.hasOwn(extra,k)?extra[k]:k==='_powerKw'?'Мощность, кВт':metadataLabel(k);
   const synced=[...fields,...Array.from(keys).filter(k=>syncLabel(k)).map(key=>({key,label:syncLabel(key)}))];
   const clashes=synced.filter(f=>f.key!=='_resume'&&data[f.key]!==base[f.key]&&remote.data[f.key]!==base[f.key]&&data[f.key]!==remote.data[f.key]);
   const merged={...remote.data};for(const f of synced)if(data[f.key]!==base[f.key])merged[f.key]=data[f.key];
@@ -407,7 +453,7 @@ async function mergeRemote(){
     if(captureStart!==null&&version>captureStart&&el('modal').open&&(!captureTarget||remote.data._fieldPhoto===captureTarget.id)){
       const target=captureTarget;
       el('modal').close();el('scan-feedback').textContent='Черновик обновлён с другого устройства. Проверьте полученные сведения.';
-      if(target)focusField(target.field.key);
+      if(automatic){reviewPage=0;openStage(2)}else if(target)focusField(target.field.key);
     }
   }
 }
@@ -437,7 +483,7 @@ function shareDraft(cameraMode,field){return serial(async()=>{
   if(cameraMode){input.value+='/camera';captureStart=version}
   if(field){captureTarget={field,id:hex(crypto.getRandomValues(new Uint8Array(8)))};input.value+='/'+field.key+'/'+captureTarget.id}
   const guide=document.createElement('p');guide.textContent='Наведите камеру телефона на QR-код или скопируйте ссылку. Любой, у кого есть код или ссылка, сможет открыть и изменить черновик.';
-  if(cameraMode)guide.textContent='Сканируйте код на телефоне. Нажмите «Сфотографировать», проверьте поля и примените их. Этот экран обновится автоматически. Код даёт доступ к черновику.';
+  if(cameraMode)guide.textContent='Сканируйте код на телефоне. Нажмите «Сфотографировать страницу» и проверьте результат. Этот экран обновится автоматически. Код даёт доступ к черновику.';
   if(field)guide.textContent='Сканируйте своим телефоном. Откроется съёмка для поля «'+field.label+'». После подтверждения вы вернётесь к этому полю здесь. Ссылка даёт доступ к черновику.';
   body.append(guide,input);
   modal(cameraMode?'Добавить фото с телефона':'Продолжить на другом устройстве',body,'Копировать ссылку',async()=>{try{await navigator.clipboard.writeText(input.value);el('confirm').textContent='Скопировано'}catch{input.focus();input.select()}});
@@ -499,7 +545,7 @@ async function init(){
   if(!crypto.subtle)throw Error('Откройте сайт через HTTPS для защищённой работы.');
   const explicitNew=training||new URLSearchParams(location.search).get('new')==='1'&&!location.hash;
   if(training){
-    data={...exampleDraft};
+    data=emptyTrial?{_training:'yes'}:{...exampleDraft};
     try{
       const cached=JSON.parse(sessionStorage.getItem(sampleSlot));
       if(cached?._training==='yes')data=cached;
@@ -507,7 +553,7 @@ async function init(){
     el('sample-info').hidden=false;
     el('examples').hidden=true;
     el('reset-example').onclick=()=>{
-      sessionStorage.removeItem(sampleSlot);
+      sessionStorage.removeItem(sampleSlot);if(emptyTrial)sessionStorage.removeItem(stageSlot());
       location.reload();
     };
   }
@@ -565,7 +611,44 @@ async function init(){
     issue('');el('scan-feedback').textContent='Добавлено полей: '+fields.filter(f=>Object.hasOwn(values,f.key)).length+'. Можно выбрать следующий документ.';
     if(persist)return serial(save).then(()=>{if(!version||dirty||blocked)throw Error('Сохранение не подтверждено. Проверьте соединение и повторите.')});
   };
-  setupKitImport(()=>data,patch=>{
+  if(automatic){
+    document.body.classList.add('auto-only');
+    el('editor').querySelector('.import-panel').hidden=true;
+    el('review-tools').hidden=true;
+    el('manual-start').textContent='К проверке данных';
+    el('choose-kit').textContent='Загрузить документы';
+    el('choose-kit').title='Сервис распознает страницы, заполнит черновик и покажет результат.';
+    document.querySelector('.upload-box p').textContent='Загрузите паспорт и проверьте результат. Потом добавьте остальные документы. Вводить данные вручную не нужно.';
+    el('photo-phone').textContent='Загрузить с телефона по QR-коду';
+    el('manual-start').before(el('photo-phone'));
+    if(emptyTrial){
+      const samples=document.createElement('section');samples.className='journey training-files';
+      const title=document.createElement('h2');title.textContent='Попробуйте на учебных документах';samples.append(title);
+      const note=document.createElement('p');note.textContent='Начните с паспорта. Нажмите на образец, чтобы распознать его так же, как загруженный файл.';samples.append(note);
+      const group=document.createElement('div');samples.append(group);
+      for(const [name,title] of [['passport-ru.png','1. Паспорт'],['vehicle-ge-en.png','2. Техпаспорт'],['invoice-usd.pdf','3. Инвойс']]){
+        const btn=document.createElement('button');btn.textContent=title;
+        btn.onclick=async()=>{
+          if(el('choose-kit').disabled)return;
+          for(const b of group.children)b.disabled=true;
+          try{
+            const r=await fetch('./training/'+name);
+            if(!r.ok)throw Error();
+            await uploader.load([new File([await r.blob()],name,{type:name.endsWith('pdf')?'application/pdf':'image/png'})]);
+          }catch{note.textContent='Образец не загрузился. Повторите попытку.'}
+          finally{for(const b of group.children)b.disabled=false}
+        };
+        group.append(btn);
+      }
+      el('upload-guide').before(samples);
+      el('sample-info').querySelector('h2').textContent='Проверка автозаполнения';
+      el('sample-info').querySelector('p').textContent='Пустой учебный черновик. Используйте вымышленные данные. Результат хранится в этой вкладке.';
+      el('reset-example').textContent='Очистить пример';
+    }
+    uploader=setupAutomatic(()=>data,patch=>{
+      Object.assign(data,patch);changed();render();
+    },localDate,()=>openStage(1),()=>{reviewPage=0;openStage(2)},task=>{reviewTask=task;refreshReadiness()});
+  }else setupKitImport(()=>data,patch=>{
     if(data._gel&&['price','currency'].some(k=>patch[k]&&patch[k]!==data[k]))patch._gel='';
     journal(data,patch);
     for(const key of Object.keys(patch)){
@@ -604,12 +687,13 @@ async function init(){
   refreshGaps=setupGaps(()=>data,focusField,()=>openBatch(),()=>{data.signedDate=localDate();changed();render()});
   el('add-batch').disabled=el('photo-phone').disabled=false;
   el('add-batch').onclick=()=>openBatch();
-  setupIntake(openBatch,secret,explicitNew);
+  setupIntake(automatic?(_,files)=>uploader.load([...files]):openBatch,secret,explicitNew);
   ready=true;el('missing').disabled=el('share').disabled=el('remove').disabled=el('next').disabled=false;render();status(fresh?'Новый черновик':'Сохранено');
   if(training){
     status('Учебный черновик');
     for(const id of ['cars','share','photo-phone','remove','reuse','exchange-tools'])el(id).hidden=true;
   }
+  if(automatic&&cameraMode){openStage(1);el('upload-guide').scrollIntoView();return}
   if(targetField&&!el('editor').hidden)captureField(targetField,()=>data,applyValues,targetRoute[2]);
   else if(cameraMode&&!el('editor').hidden)openBatch(true);
   if(reuseMode&&!el('editor').hidden)el('reuse').click();

@@ -69,7 +69,7 @@ async function quote(code,day){
   if(data.date!==day)throw Error('Проверьте дату курса.');
   return Number(data.rate)/data.nominal;
 }
-export function estimatePanel(draft,onChange){
+export function estimatePanel(draft,onChange,automatic=false){
   const box=node('div',''),result=node('div','');
   box.className='customs-estimate';
   result.setAttribute('role','status');
@@ -87,7 +87,11 @@ export function estimatePanel(draft,onChange){
       onChange();
       update();
     };
-    label.append(input);
+    if(automatic&&!choices){
+      label.append(node('span',input.value||'Нужно техническое заключение'));
+    }else if(automatic&&key==='_motor'&&draft._guide__motor){
+      label.append(node('span',input.selectedOptions[0]?.textContent));
+    }else label.append(input);
     box.append(label);
     return input;
   }
