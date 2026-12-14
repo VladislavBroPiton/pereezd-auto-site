@@ -28,6 +28,7 @@ async function prepareAssets(){
 }
 export function setupRoadReady(getData,getSecret,verifyCopy,focusField){
   const launcher=node('button','Подготовить к дороге');launcher.id='road-ready';launcher.type='button';
+  launcher.hidden=true;
   document.querySelector('#page-plan').after(launcher);
   launcher.onclick=async()=>{
     const dlg=document.createElement('dialog'),title=node('h2','Подготовка к дороге'),close=node('button','Закрыть');
