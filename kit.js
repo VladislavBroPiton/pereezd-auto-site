@@ -124,6 +124,7 @@ export function setupKitImport(getData,save,today,next){
   status.setAttribute('role','status');
   host.append(status,review);
   const choose=document.getElementById('choose-kit');
+  choose.hidden=false;
   choose.disabled=false;
   choose.onclick=()=>{host.open=true;input.click()};
   input.onchange=async()=>{
