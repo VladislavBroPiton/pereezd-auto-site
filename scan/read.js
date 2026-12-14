@@ -51,7 +51,7 @@ function makeOCR(progress, signal) {
       await load(langs);
       await activate(langs);
     },
-    async read(canvas, label, page, lines) {
+    async read(canvas, label, page, lines, quality) {
       pageLabel = label;
       const blob = await new Promise(ok => canvas.toBlob(ok, 'image/png'));
       if (!blob) throw new Error('Не удалось подготовить изображение.');
@@ -59,6 +59,7 @@ function makeOCR(progress, signal) {
       await activate(langs);
       const read = async(options={}) => {
         const result=await run('recognize',{image,options,output:{text:true,blocks:!!lines}});
+        if(quality&&quality.score===undefined)quality.score=result.confidence||0;
         if(lines)for(const block of result.blocks||[])for(const para of block.paragraphs||[])for(const line of para.lines||[]){
           if(!line.bbox)continue;
           const {x0,y0,x1,y1}=line.bbox;
@@ -123,7 +124,7 @@ function makeCanvas(width,height) {
   return canvas;
 }
 
-async function imageText(file, recognize, signal) {
+async function imageText(file, recognize, signal, lines) {
   const url = URL.createObjectURL(file), image = new Image();
   let canvas;
   const cancel = () => { image.removeAttribute('src'); };
@@ -139,7 +140,26 @@ async function imageText(file, recognize, signal) {
     const context = canvas.getContext('2d',{alpha:false});
     context.fillStyle = '#fff';context.fillRect(0,0,canvas.width,canvas.height);
     context.drawImage(image,0,0,canvas.width,canvas.height);
-    return await recognize(canvas,'');
+    const {preparePhoto}=await import('./prepare.js');
+    check(signal);
+    const prepared=preparePhoto(canvas),work=prepared.canvas;
+    try{
+      const first={},second={};
+      let text=await recognize(work,'',1,first),winner=first;
+      if(Math.abs(prepared.angle)>45||first.score<55||!text.trim()){
+        const flipped=makeCanvas(work.width,work.height),ctx=flipped.getContext('2d');
+        try{
+          ctx.setTransform(-1,0,0,-1,work.width,work.height);ctx.drawImage(work,0,0);
+          const other=await recognize(flipped,'',1,second);
+          if(other.trim()&&(!text.trim()||second.score>first.score+3)){winner=second;text=other}
+        }finally{flipped.width=flipped.height=0}
+      }
+      if(winner.lines){
+        prepared.restore(winner.lines,winner===second);
+        for(const line of winner.lines)lines.push(line);
+      }
+      return text;
+    }finally{work.width=work.height=0}
   } finally {
     signal?.removeEventListener('abort', cancel);
     image.removeAttribute('src'); URL.revokeObjectURL(url);
@@ -264,14 +284,15 @@ export async function readDocument(file,{progress=()=>{},signal,lines,pages}={})
   if (!pdf && !image) throw new Error('Поддерживаются JPEG, PNG, WebP и PDF. Снимки HEIC сохраните в JPEG.');
   check(signal);
   let ocr;
-  async function recognize(canvas,label,page=1) {
+  async function recognize(canvas,label,page=1,quality) {
     check(signal);
     if (!ocr) { ocr=makeOCR(progress,signal); await ocr.init(); }
-    return ocr.read(canvas,label,page,lines);
+    if(quality&&lines)quality.lines=[];
+    return ocr.read(canvas,label,page,quality?quality.lines:lines,quality);
   }
   try {
-    progress('Открываем документ на устройстве…');
-    const text = pdf ? await pdfText(file,recognize,progress,signal,lines,pages) : await imageText(file,recognize,signal);
+    progress(pdf?'Открываем документ на устройстве…':'Проверяем наклон и контраст снимка…');
+    const text = pdf ? await pdfText(file,recognize,progress,signal,lines,pages) : await imageText(file,recognize,signal,lines);
     check(signal);
     if (!text.trim()) throw new Error('Текст не найден. Попробуйте ровный снимок при хорошем освещении.');
     if (text.length>limit.chars) throw new Error('Слишком много текста. Выберите только нужные страницы.');
