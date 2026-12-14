@@ -42,11 +42,31 @@ export function setupCars(current,navigate,create,forget){
 }
 
 const pages=[
-  ['Страница паспорта с фотографией',['surname','name','documentType','documentNumber','documentDate','documentCountry']],
-  ['Страница с адресом проживания',['address']],
-  ['Сторона техпаспорта с VIN и данными авто',['vin','make','model','engine','manufacture']],
-  ['Страница договора с итоговой ценой и валютой',['price','currency']]
+  ['Страница паспорта с фотографией',['surname','name','documentType','documentNumber','documentDate','documentCountry'],'passport','Приложите разворот паспорта с фотографией'],
+  ['Страница с адресом проживания',['address'],'passport','Приложите страницу с регистрацией'],
+  ['Сторона техпаспорта с VIN и данными авто',['vin','make','model','manufacture','engine'],'vehicle','Приложите сторону техпаспорта с данными автомобиля'],
+  ['Страница договора с итоговой ценой и валютой',['price','currency'],'invoice','Приложите страницу договора или инвойса с итоговой суммой']
 ];
+const shortNames={surname:'фамилия',name:'имя',documentType:'вид документа',documentNumber:'серия и номер',
+  documentDate:'дата выдачи',documentCountry:'страна выдачи',address:'адрес проживания',
+  vin:'VIN',make:'марка',model:'модель',manufacture:'дата изготовления',engine:'объём двигателя',
+  price:'итоговая цена',currency:'валюта покупки'};
+export function pageHints(data){
+  const hints={passport:[],vehicle:[],invoice:[]};
+  pages.forEach(([,keys,kind,action])=>{
+    const missing=keys.filter(k=>!has(data,k));
+    if(!missing.length)return;
+    const names=missing.map(k=>shortNames[k]);
+    let message=action+'. '+(names.length===1?'Нужно заполнить поле «'+names[0]+'».':'Не заполнены поля «'+names.join('», «')+'».');
+    if(kind==='vehicle'&&missing.length===1&&missing[0]==='engine'){
+      message='Нужен объём двигателя в см³. Проверьте оборот техпаспорта и приложите сторону с этим значением или техническое заключение.';
+    }else if(kind==='vehicle'&&missing.length<keys.length){
+      message+=' Проверьте также оборот техпаспорта.';
+    }
+    hints[kind].push(message);
+  });
+  return hints;
+}
 export function neededPages(data){
   return pages.filter(([,keys])=>keys.some(k=>!has(data,k))).map(([label,keys])=>({label,missing:keys.filter(k=>!has(data,k)).map(k=>fields.find(f=>f.key===k).label)}));
 }

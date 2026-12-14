@@ -70,3 +70,7 @@ main:has(#editor[hidden]) #choose-kit{display:none}
 #upload-guide .doc-state[data-state=review]{background:#fff0c8;color:#654300;border-color:#a17818}
 #guide-progress{font-weight:600}
 @media(max-width:800px){.extra-docs{grid-template-columns:1fr}.extra-docs li{flex-direction:row;align-items:center;justify-content:space-between;padding:0;gap:8px}.extra-docs button{flex-shrink:0;max-width:48%}}
+
+#upload-guide .doc-state[data-state=partial]{background:#fff0c8;color:#654300;border-color:#a17818}
+#remaining-pages{padding-left:1.3rem;line-height:1.5}
+#remaining-pages li{margin-bottom:8px}

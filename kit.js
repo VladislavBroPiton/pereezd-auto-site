@@ -1,4 +1,5 @@
 import {recyclingAmount} from './customs.js';
+import {pageHints} from './journey.js';
 import {fields} from './form.js';
 import {parseDocument} from './scan/parse.js';
 import {journal} from './draft-actions.js';
@@ -120,19 +121,24 @@ export function extract(text){
 }
 
 const guideFields={
-  passport:['surname','name','documentNumber','documentDate','address'],
-  vehicle:['vin','make','model','manufacture','engine'],
-  invoice:['price','currency'],inn:['_inn'],expert:['_expert','_mass','_powerKw'],
+  inn:['_inn'],expert:['_expert','_mass','_powerKw'],
   bank:['_order','_paid','_utilOrder','_utilPaid']
 };
 const pendingDocs=new Set();
 export function refreshGuide(data){
   const progress=document.getElementById('guide-progress');
   if(!progress)return;
+  const hints=pageHints(data);
+  const remaining=document.getElementById('remaining-pages');
+  if(remaining){
+    const messages=Object.values(hints).flat();
+    remaining.hidden=!messages.length;
+    remaining.replaceChildren(...messages.map(text=>node('li',text)));
+  }
   let done=0;
   for(const btn of document.querySelectorAll('#upload-guide [data-doc]')){
     const kind=btn.dataset.doc,keys=guideFields[kind];
-    const main=['passport','vehicle','invoice'].includes(kind);
+    const main=Object.hasOwn(hints,kind);
     const imported=Object.keys(data).some(key=>{
       if(!data[key])return false;
       if(data['_guide_'+key]===kind)return true;
@@ -140,10 +146,18 @@ export function refreshGuide(data){
       if(!raw)return false;
       try{return JSON.parse(raw)?.kind===kind}catch{return false}
     });
-    const filled=keys.every(key=>data[key]?.trim());
-    const state=pendingDocs.has(kind)?'review':imported?'done':filled?'filled':'add';
-    const text={review:'Сверить',done:'✓ Распознано',filled:'Данные введены',add:main?'＋ Загрузить':'＋ Добавить'}[state];
-    if(main&&imported)done++;
+    const filled=main?!hints[kind].length:keys.every(key=>data[key]?.trim());
+    const state=pendingDocs.has(kind)?'review':main&&!filled&&imported?'partial':imported?'done':filled?'filled':'add';
+    if(main){
+      const description=btn.parentElement.querySelector('.guide-description');
+      const message=state==='review'?'Проверьте найденные значения. После подтверждения покажем, чего не хватает.':
+        filled?'Все основные поля заполнены.':hints[kind].join(' ');
+      if(description.textContent!==message)description.textContent=message;
+      description.id='hint-'+kind;
+      btn.setAttribute('aria-describedby',description.id);
+    }
+    const text={partial:'＋ Добавить страницу',review:'Сверить',done:'✓ Распознано',filled:'Данные введены',add:main?'＋ Загрузить':'＋ Добавить'}[state];
+    if(main&&filled)done++;
     btn.hidden=false;btn.dataset.state=state;
     if(btn.textContent!==text)btn.textContent=text;
     const title=btn.closest('li').querySelector('strong')?.textContent||btn.parentElement.firstChild.textContent;
@@ -155,7 +169,7 @@ export function refreshGuide(data){
       target.scrollIntoView({block:'center'});target.focus({preventScroll:true});
     };
   }
-  const msg='Основные документы с подтверждёнными данными — '+done+' из 3. Галочка означает, что перенесены данные из документа.';
+  const msg='Заполнено разделов — '+done+' из 3. Недостающие сведения можно ввести вручную.';
   if(progress.textContent!==msg)progress.textContent=msg;
 }
 
@@ -291,10 +305,12 @@ export function setupKitImport(getData,save,today,next){
           }
           pendingDocs.clear();
           save(patch);
-          refreshGuide(getData());
           review.replaceChildren();
           const count=fields.filter(f=>f.required&&!getData()[f.key]?.trim()).length;
           status.textContent='Подтверждено полей: '+countImported+'.';
+          const remaining=node('ul');remaining.id='remaining-pages';
+          review.append(remaining);
+          refreshGuide(getData());
           review.append(button(count?'Заполнить оставшиеся поля · '+count:'Перейти к проверке',next));
         }));
       }
