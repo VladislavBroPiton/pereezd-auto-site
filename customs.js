@@ -63,7 +63,7 @@ function node(tag,text){
 }
 async function quote(code,day){
   if(code==='RUB')return 1;
-  const response=await fetch('https://industries-partnerships-flower-bonus.trycloudflare.com/api/rates/'+code.toLowerCase()+'/'+day);
+  const response=await fetch('https://industries-partnerships-flower-bonus.trycloudflare.com/api/rates/'+code.toLowerCase()+'/'+day,{signal:AbortSignal.timeout(9000)});
   if(!response.ok)throw Error('Курс ЦБ недоступен. Проверьте дату и повторите расчёт.');
   const data=await response.json();
   if(data.date!==day)throw Error('Проверьте дату курса.');
@@ -88,7 +88,7 @@ export function estimatePanel(draft,onChange,automatic=false){
       update();
     };
     if(automatic&&!choices){
-      label.append(node('span',input.value||'Нужно техническое заключение'));
+      label.append(node('span',type==='date'?input.value.split('-').reverse().join('.'):input.value||'Нужно техническое заключение'));
     }else if(automatic&&key==='_motor'&&draft._guide__motor){
       label.append(node('span',input.selectedOptions[0]?.textContent));
     }else label.append(input);
@@ -144,7 +144,7 @@ export function estimatePanel(draft,onChange,automatic=false){
     }catch(error){
       if(current!==revision)return;
       result.textContent=error.message;
-      if(error instanceof TypeError||error.message.includes('Курс ЦБ')){
+      if(error.name==='TimeoutError'||error instanceof SyntaxError||error instanceof TypeError||error.message.includes('Курс ЦБ')){
         const retry=node('button','Повторить расчёт');
         retry.type='button';retry.onclick=update;
         result.replaceChildren(node('p','Не удалось получить курсы ЦБ. Для расчёта проверьте доступ к сети и дату.'),retry);

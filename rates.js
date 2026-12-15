@@ -51,7 +51,7 @@ export function gelAssistant(text,onConfirm,accepted){
     if(!/^\d{1,12}(?:\.\d{1,2})?$/.test(sum)||Number(sum)<=0){status.textContent='Укажите положительную сумму в GEL с точностью до двух знаков.';return}
     button.disabled=true;status.textContent='Получаем курс Банка России…';
     try{
-      const response=await fetch('https://industries-partnerships-flower-bonus.trycloudflare.com/api/rates/gel/'+day,{cache:'no-store'});
+      const response=await fetch('https://industries-partnerships-flower-bonus.trycloudflare.com/api/rates/gel/'+day,{cache:'no-store',signal:AbortSignal.timeout(9000)});
       const result=await response.json();
       if(attempt!==sequence)return;
       if(!response.ok)throw Error(result.error||'Курс сейчас недоступен. Попробуйте позже.');
@@ -62,7 +62,7 @@ export function gelAssistant(text,onConfirm,accepted){
       quote.source=(sourceLines.length===1?sourceLines[0].trim()+' · ':'')+quoteSummary(quote);
       status.replaceChildren(quote.source,' ',link('Таблица Банка России',sourceUrl(day)));
       confirm.hidden=false;
-    }catch(error){if(attempt===sequence)status.textContent=error instanceof SyntaxError?'Курс сейчас недоступен. Попробуйте позже.':error.message}
+    }catch(error){if(attempt===sequence)status.textContent=error instanceof TypeError||error.name==='TimeoutError'||error instanceof SyntaxError?'Курс сейчас недоступен. Попробуйте позже.':error.message}
     finally{if(attempt===sequence)button.disabled=false}
   };
   confirm.onclick=()=>{if(quote)onConfirm(quote)};

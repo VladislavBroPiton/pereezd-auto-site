@@ -414,8 +414,19 @@ async function encrypt(obj,encryptionKey=key){
   return btoa(Array.from(bytes,x=>String.fromCharCode(x)).join(''));
 }
 function remember(){history.replaceState(null,'','#'+secret);localStorage.setItem('auto-draft',secret);trackCar(secret,base);refreshCars()}
+async function draftRequest(url,options){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),9000);
+  try{
+    const response=await fetch(url,{...options,signal:controller.signal});
+    if(response.status>=500)throw new TypeError('Сервер черновиков недоступен.');
+    return response;
+  }catch{
+    throw new TypeError('Нет связи с сервером черновиков. Попробуйте позже.');
+  }finally{clearTimeout(timer)}
+}
 async function read(){
-  const r=await fetch(endpoint,{cache:'no-store'});if(!r.ok){if(r.status===404){
+  const r=await draftRequest(endpoint,{cache:'no-store'});if(!r.ok){if(r.status===404){
     try{await clearLocal(secret);await (await import('./checkpoint.js')).forgetCheckpoint(secret);forgetCar(secret)}catch{/* Keep the device entry so the user can retry local cleanup. */}
     refreshCars()
   }throw Error(r.status===404?'Черновик удалён, истёк или ссылка неверна.':'Не удалось загрузить черновик. Проверьте соединение.')}
@@ -471,17 +482,31 @@ async function save(){
   if(!dirty&&version)return;
   const snapshot={...data};status('Сохранение…');
   let r;
-  try{r=await fetch(endpoint,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version,blob:await encrypt(snapshot)})})}
+  try{r=await draftRequest(endpoint,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version,blob:await encrypt(snapshot)})})}
   catch(error){
+    if(!version)dirty=true;
     await keepLocal();if(!locallySaved)throw error;
-    remember();status('Ожидает синхронизации');throw Error('Сохранено на этом устройстве. После подключения изменения будут отправлены.')
+    remember();status('Сохранено на устройстве');
+    syncNote.textContent=' · Синхронизация недоступна';
+    return false;
   }
   if(r.status===409){await mergeRemote();if(!blocked)return save();return}
   if(!r.ok)throw Error('Сохранение не удалось. Изменения остались на этом экране. Повторите после восстановления связи.');
   version=(await r.json()).version;base=snapshot;remember();dirty=JSON.stringify(data)!==JSON.stringify(base);issue('');status(dirty?'Есть изменения':'Сохранено');await keepLocal();if(dirty)return save();syncNote.textContent=' · Доступно на других устройствах';
 }
 function shareDraft(cameraMode,field){return serial(async()=>{
-  await save();if(blocked)return;
+  const trigger=el(cameraMode?'photo-phone':'share');
+  const label=trigger.textContent;
+  trigger.disabled=true;trigger.textContent='Проверяем связь…';
+  let saved;
+  try{saved=await save()}finally{trigger.disabled=false;trigger.textContent=label}
+  if(blocked)return;
+  if(saved===false||dirty||!version){
+    const message=document.createElement('p');
+    message.textContent='Черновик сохранён в этом браузере. Для передачи на другое устройство нужна связь с сервером. Можно продолжить здесь.';
+    modal('Не удалось создать ссылку',message,'Повторить',()=>{el('modal').close();shareDraft(cameraMode,field)});
+    return;
+  }
   const body=document.createElement('div'),input=document.createElement('input');input.readOnly=true;input.value=location.href;input.setAttribute('aria-label','Секретная ссылка');
   if(cameraMode){input.value+='/camera';captureStart=version}
   if(field){captureTarget={field,id:hex(crypto.getRandomValues(new Uint8Array(8)))};input.value+='/'+field.key+'/'+captureTarget.id}
@@ -494,6 +519,8 @@ function shareDraft(cameraMode,field){return serial(async()=>{
     const {default:createQr}=await import('./qr-generator.js');
     const qr=createQr(0,'M');qr.addData(input.value);qr.make();
     const image=document.createElement('img');image.className='draft-qr';image.alt='QR-код для открытия этого черновика';
+    // Keep each module on a whole CSS pixel grid, including the quiet zone.
+    image.style.setProperty('--qr-cells',String(qr.getModuleCount()+8));
     image.src=qr.createDataURL(6,24);input.before(image);
   }catch{guide.textContent='QR-код недоступен. Скопируйте ссылку и откройте её на другом устройстве. Любой, у кого есть ссылка, сможет изменить черновик.'}
 })}
@@ -521,7 +548,7 @@ el('reuse').onclick=()=>serial(async()=>{
       const raw=crypto.getRandomValues(new Uint8Array(32));
       const newKey=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt']);
       const id=hex(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)));
-      const r=await fetch('https://industries-partnerships-flower-bonus.trycloudflare.com/api/drafts/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:0,blob:await encrypt(copy,newKey)})});
+      const r=await draftRequest('https://industries-partnerships-flower-bonus.trycloudflare.com/api/drafts/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:0,blob:await encrypt(copy,newKey)})});
       if(!r.ok)throw Error();
       history.pushState(null,'','#'+hex(raw));location.reload();
     }catch{error.textContent='Не удалось создать декларацию. Проверьте соединение и повторите.'}
@@ -530,7 +557,7 @@ el('reuse').onclick=()=>serial(async()=>{
 });
 el('remove').onclick=()=>modal('Удалить черновик?','Данные будут удалены для всех устройств.','Удалить',()=>serial(async()=>{
   if(!version){await clearLocal(secret);forgetCar(secret);dirty=false;restart();return}
-  const r=await fetch(endpoint,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({version})});
+  const r=await draftRequest(endpoint,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({version})});
   if(r.status===409){el('modal').close();await mergeRemote();issue('Черновик изменился. Проверьте обновления перед удалением.');return}
   if(!r.ok&&r.status!==404)throw Error('Удаление не удалось. Повторите попытку.');
   forgetCar(secret);
@@ -645,7 +672,7 @@ async function init(){
       }
       el('upload-guide').before(samples);
       el('sample-info').querySelector('h2').textContent='Проверка автозаполнения';
-      el('sample-info').querySelector('p').textContent='Пустой учебный черновик. Используйте вымышленные данные. Результат хранится в этой вкладке.';
+      el('sample-info').querySelector('p').textContent='Используйте только вымышленные данные. Результат хранится в этой вкладке.';
       el('reset-example').textContent='Очистить пример';
     }
     uploader=setupAutomatic(()=>data,patch=>{

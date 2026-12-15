@@ -468,7 +468,15 @@ export function kitPanel(getData,changed,upload){
     }
     panel.append(button('Добавить подтверждающие документы',upload));
   }
-  panel.append(grid,node('h4','Какие копии приложите самостоятельно?'));
+  if(upload){
+    const details=node('details');
+    details.className='kit-records';
+    const total=grid.querySelectorAll('label').length;
+    const present=total-grid.querySelectorAll('.absent').length;
+    details.append(node('summary','Реквизиты из документов · '+present+' из '+total),grid);
+    panel.append(details);
+  }else panel.append(grid);
+  panel.append(node('h4','Какие копии приложите самостоятельно?'));
   const copies=node('div');copies.className='copy-list';panel.append(copies);
   for(const [key,text] of Object.entries({passport:'Паспорт',inn:'Выписка ИНН',contract:'Договор',expert:'Техническое заключение',bank:'Платёж на ЕЛС',util:'Платёж по утильсбору'})){
     const label=node('label',text),input=node('input'),field='_attach_'+key;
