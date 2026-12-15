@@ -11,9 +11,45 @@ const byId=id=>document.getElementById(id);
 const titles={passport:'Паспорт',vehicle:'Документ на авто',invoice:'Договор или инвойс'};
 const node=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text});
 
-export function setupImport(getDraft,applyValues){
+function watchUpdates(canReload){
+  const sw=navigator.serviceWorker;
+  let controller=sw.controller,pending=false,reloading=false,lastInput=0;
+  const activity=()=>{lastInput=Date.now()};
+  for(const type of ['pointerdown','keydown','input'])window.addEventListener(type,activity,true);
+  function refresh(){
+    if(!pending||reloading||document.hidden||!navigator.onLine)return;
+    if(Date.now()-lastInput<5000||!canReload()){
+      clearTimeout(retry);
+      retry=setTimeout(refresh,1500);
+      return;
+    }
+    reloading=true;
+    location.reload();
+  }
+  let retry;
+  sw.addEventListener('controllerchange',()=>{
+    if(controller&&sw.controller&&controller!==sw.controller)pending=true;
+    controller=sw.controller;
+    refresh();
+  });
+  return sw.register('/pereezd-auto-site/scan-cache.js',{updateViaCache:'none'}).then(reg=>{
+    let checking=false;
+    const check=async()=>{
+      refresh();
+      if(checking||pending||document.hidden||!navigator.onLine||reg.installing)return;
+      checking=true;
+      try{await reg.update()}catch{}finally{checking=false}
+    };
+    document.addEventListener('visibilitychange',check);
+    window.addEventListener('online',check);
+    window.addEventListener('pageshow',e=>{if(e.persisted)check()});
+    setInterval(check,60000);
+  });
+}
+
+export function setupImport(getDraft,applyValues,canReload){
   if('serviceWorker' in navigator){
-    navigator.serviceWorker.register('/pereezd-auto-site/scan-cache.js').then(async()=>{
+    watchUpdates(canReload).then(async()=>{
       const registration=await navigator.serviceWorker.ready,editor=byId('editor');
       const prepare=()=>{if(!editor.hidden){observer.disconnect();registration.active?.postMessage('prepare-draft-assets')}};
       const observer=new MutationObserver(prepare);observer.observe(editor,{attributes:true,attributeFilter:['hidden']});prepare();

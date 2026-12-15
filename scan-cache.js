@@ -3,7 +3,7 @@ importScripts('/pereezd-auto-site/share-inbox.js','/pereezd-auto-site/offline-as
 const name='ptd-recognition-assets-v1';
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(offlineVersion);
-  await cache.addAll(['/pereezd-auto-site/index.html','/pereezd-auto-site/manifest.webmanifest','/pereezd-auto-site/share-inbox.js','/pereezd-auto-site/share-picker.html','/pereezd-auto-site/share-picker.js']);
+  await cache.addAll(['/pereezd-auto-site/index.html','/pereezd-auto-site/manifest.webmanifest','/pereezd-auto-site/share-inbox.js','/pereezd-auto-site/share-picker.html','/pereezd-auto-site/share-picker.js'].map(path=>new Request(path,{cache:'reload'})));
   await self.skipWaiting();
 })()));
 let preparing;
@@ -14,7 +14,7 @@ self.addEventListener('message',event=>{
     const cache=await caches.open(offlineVersion);
     for(let i=0;i<offlineAssets.length;i+=4){
       await Promise.all(offlineAssets.slice(i,i+4).map(async path=>{
-        if(!await cache.match(path))await cache.add(path);
+        if(!await cache.match(path))await cache.add(new Request(path,{cache:"reload"}));
       }));
     }
     const stored=new Set((await cache.keys()).map(request=>new URL(request.url).pathname));
@@ -32,8 +32,14 @@ self.addEventListener('fetch',event=>{
     const path=url.pathname==='/pereezd-auto-site/'?'/pereezd-auto-site/index.html':url.pathname;
     event.respondWith((async()=>{
       const cache=await caches.open(offlineVersion),cached=await cache.match(path);
+      if(event.request.mode==='navigate'){
+        try{
+          const fresh=await fetch(event.request,{cache:'no-store'});
+          if(fresh.ok||!cached)return fresh;
+        }catch(error){if(!cached)throw error}
+      }
       if(cached)return cached;
-      const response=await fetch(event.request);
+      const response=await fetch(event.request,{cache:'reload'});
       if(response.ok)await cache.put(path,response.clone()).catch(()=>{});
       return response;
     })());return;

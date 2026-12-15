@@ -657,7 +657,9 @@ async function init(){
     Object.assign(data,patch);
     changed();render();
   },localDate,()=>{const f=missingFields()[0];if(f)focusField(f.key);else openStage(2)},task=>{reviewTask=task;refreshReadiness()});
-  setupImport(()=>data,applyValues);
+  setupImport(()=>data,applyValues,()=>ready&&!blocked&&!dirty&&
+    !document.querySelector('dialog[open], #kit-import input[type=file]:disabled, video[src]')&&
+    !document.activeElement?.matches('input,textarea,select,[contenteditable=true]'));
   refreshActions=setupActions(()=>data,values=>{Object.assign(data,values);changed();render()},focusField);
   const openBatch=setupBatch(()=>data,applyValues,{getSecret:()=>secret,ensureDraft:async()=>{
     await serial(save);if(!version||blocked||dirty)throw Error('Сначала сохраните черновик и повторите.');return secret;
