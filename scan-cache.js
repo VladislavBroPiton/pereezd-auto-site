@@ -28,6 +28,7 @@ self.addEventListener('activate',event=>event.waitUntil((async()=>{
 })()));
 self.addEventListener('fetch',event=>{
   const url=new URL(event.request.url);
+  if(url.searchParams.has('check')&&url.pathname.endsWith('/pereezd-auto-site/index.html'))return;
   if(event.request.method==='GET'&&url.origin===self.location.origin&&(url.pathname==='/pereezd-auto-site/'||offlineAssets.includes(url.pathname))){
     const path=url.pathname==='/pereezd-auto-site/'?'/pereezd-auto-site/index.html':url.pathname;
     event.respondWith((async()=>{

@@ -660,7 +660,7 @@ async function init(){
     Object.assign(data,patch);
     changed();render();
   },localDate,()=>{const f=missingFields()[0];if(f)focusField(f.key);else openStage(2)},task=>{reviewTask=task;refreshReadiness()});
-  setupImport(()=>data,applyValues,()=>ready&&!blocked&&!dirty&&
+  setupImport(()=>data,applyValues,()=>ready&&!blocked&&(!dirty||(locallySaved&&location.hash==="#"+secret))&&
     !document.querySelector('dialog[open], #kit-import input[type=file]:disabled, video[src]')&&
     !document.activeElement?.matches('input,textarea,select,[contenteditable=true]'));
   refreshActions=setupActions(()=>data,values=>{Object.assign(data,values);changed();render()},focusField);
@@ -699,7 +699,7 @@ async function init(){
     for(const id of ['cars','share','photo-phone','remove','reuse','exchange-tools'])el(id).hidden=true;
   }
   if(automatic&&!cameraMode&&!reuseMode&&!targetField){
-    syncCoach=setupCoach({get:()=>data,load:uploader.load,slot:stageSlot(),first:fresh&&!training&&stage===1,
+    syncCoach=setupCoach({get:()=>data,load:uploader.load,slot:stageSlot(),first:!training&&!fragment&&stage<=2,
       review:()=>{reviewPage=0;openStage(2)}});
   }
   if(automatic&&cameraMode){openStage(1);el('upload-guide').scrollIntoView();return}

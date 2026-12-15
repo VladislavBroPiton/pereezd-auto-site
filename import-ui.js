@@ -13,9 +13,16 @@ const node=(tag,text)=>Object.assign(document.createElement(tag),{textContent:te
 
 function watchUpdates(canReload){
   const sw=navigator.serviceWorker;
-  let controller=sw.controller,pending=false,reloading=false,lastInput=0;
+  const version=document.querySelector('meta[name=ptd-release]')?.content;
+  let checking=false,pending='',lastInput=0,retry,reloading=false;
   const activity=()=>{lastInput=Date.now()};
   for(const type of ['pointerdown','keydown','input'])window.addEventListener(type,activity,true);
+  const target=new URL(location.href);
+  const attempted=target.searchParams.get('_release');
+  if(attempted){
+    target.searchParams.delete('_release');
+    history.replaceState(history.state,'',target);
+  }
   function refresh(){
     if(!pending||reloading||document.hidden||!navigator.onLine)return;
     if(Date.now()-lastInput<5000||!canReload()){
@@ -23,33 +30,42 @@ function watchUpdates(canReload){
       retry=setTimeout(refresh,1500);
       return;
     }
+    const url=new URL(location.href);
+    url.searchParams.set('_release',pending);
     reloading=true;
-    location.reload();
+    location.replace(url);
   }
-  let retry;
-  sw.addEventListener('controllerchange',()=>{
-    if(controller&&sw.controller&&controller!==sw.controller)pending=true;
-    controller=sw.controller;
-    refresh();
-  });
-  return sw.register('/pereezd-auto-site/scan-cache.js',{updateViaCache:'none'}).then(reg=>{
-    let checking=false;
-    const check=async()=>{
+  let registration;
+  async function check(){
+    if(checking||document.hidden||!navigator.onLine||reloading)return;
+    checking=true;
+    try{
+      if(registration&&!registration.installing)registration.update().catch(()=>{});
+      const nonce=Date.now();
+      const manifest=await fetch('./offline-assets.js?check='+nonce,{cache:'no-store'});
+      if(!manifest.ok)return;
+      const next=(await manifest.text()).match(/offlineVersion='ptd-shell-([a-f0-9]{14})'/)?.[1];
+      if(!next||!version||next===version||next===attempted){pending='';return}
+      // A CDN can serve the new manifest before the HTML is deployed.
+      const page=await fetch('./index.html?check='+nonce,{cache:'no-store'});
+      if(!page.ok||!(await page.text()).includes('name="ptd-release" content="'+next+'"'))return;
+      pending=next;
       refresh();
-      if(checking||pending||document.hidden||!navigator.onLine||reg.installing)return;
-      checking=true;
-      try{await reg.update()}catch{}finally{checking=false}
-    };
-    document.addEventListener('visibilitychange',check);
-    window.addEventListener('online',check);
-    window.addEventListener('pageshow',e=>{if(e.persisted)check()});
-    setInterval(check,60000);
-  });
+    }catch{}finally{checking=false}
+  }
+  document.addEventListener('visibilitychange',check);
+  window.addEventListener('online',check);
+  window.addEventListener('pageshow',e=>{if(e.persisted)check()});
+  sw?.addEventListener('controllerchange',check);
+  setInterval(check,60000);
+  check();
+  return sw?.register('/pereezd-auto-site/scan-cache.js',{updateViaCache:'none'}).then(reg=>{registration=reg});
 }
 
 export function setupImport(getDraft,applyValues,canReload){
-  if('serviceWorker' in navigator){
-    watchUpdates(canReload).then(async()=>{
+  const update=watchUpdates(canReload);
+  if(update){
+    update.then(async()=>{
       const registration=await navigator.serviceWorker.ready,editor=byId('editor');
       const prepare=()=>{if(!editor.hidden){observer.disconnect();registration.active?.postMessage('prepare-draft-assets')}};
       const observer=new MutationObserver(prepare);observer.observe(editor,{attributes:true,attributeFilter:['hidden']});prepare();
