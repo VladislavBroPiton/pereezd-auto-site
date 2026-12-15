@@ -1,3 +1,4 @@
+import {setupCoach} from './coach.js';
 import './action-help.js';
 import {exampleDraft} from './example-draft.js';
 const training=new URLSearchParams(location.search).get('sample')==='1'&&!location.hash;
@@ -148,6 +149,7 @@ function refreshReadiness(){
     button.onclick=()=>visit(key);li.append(button);return li;
   }));
 }
+let syncCoach;
 function completion(){
   refreshReadiness();
   refreshOverview();
@@ -159,6 +161,7 @@ function completion(){
   refreshGaps();
   pageChecklist(el('page-list'),data);
   refreshGuide(data);
+  syncCoach?.();
   let reminder=el('registration-reminder');
   if(!reminder){
     reminder=document.createElement('button');reminder.id='registration-reminder';reminder.type='button';
@@ -694,6 +697,10 @@ async function init(){
   if(training){
     status('Учебный черновик');
     for(const id of ['cars','share','photo-phone','remove','reuse','exchange-tools'])el(id).hidden=true;
+  }
+  if(automatic&&!cameraMode&&!reuseMode&&!targetField){
+    syncCoach=setupCoach({get:()=>data,load:uploader.load,slot:stageSlot(),first:fresh&&!training&&stage===1,
+      review:()=>{reviewPage=0;openStage(2)}});
   }
   if(automatic&&cameraMode){openStage(1);el('upload-guide').scrollIntoView();return}
   if(targetField&&!el('editor').hidden)captureField(targetField,()=>data,applyValues,targetRoute[2]);

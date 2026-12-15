@@ -291,3 +291,25 @@ main:not([data-stage="1"]) .training-files{display:none}
 .auto-only .kit-grid label{padding-bottom:10px;border-bottom:1px solid var(--line)}
 
 main:has(#editor[hidden]) :is(#kit-import,.training-files,#photo-phone,.auto-shoot){display:none}
+#coach-help{border:1px solid #ffffff70;background:transparent;color:#fff;padding:7px 12px;border-radius:20px;min-height:38px;font-size:14px;white-space:nowrap}
+#coach-help:hover{background:#ffffff18}
+@media(max-width:550px){header:has(#coach-help) .route{display:none}}
+body:has(#coach[open]){overflow:hidden}
+#coach{box-sizing:border-box;width:min(424px,94vw);max-height:93dvh;padding:24px 30px 16px;border:0;border-radius:26px;color:#143f36;text-align:center;overflow:auto;box-shadow:0 24px 80px #09291e44}
+#coach::backdrop{background:#092820ad;backdrop-filter:blur(5px)}
+#coach svg{display:block;width:100%;height:clamp(82px,21dvh,154px);margin:0 auto 15px}
+#coach small{font-weight:650;color:#386b5a}
+#coach h2{margin:6px 0 10px;font-size:clamp(22px,6vw,28px);line-height:1.16;outline:none}
+#coach p{margin:0 auto 20px;line-height:1.45;font-size:16px;max-width:34ch}
+#coach button{margin:0;width:100%;min-height:48px}
+#coach .primary{background:#155344;color:white;border:0;box-shadow:0 0 0 4px #d6efc1}
+#coach .primary:hover{background:#103e36}
+#coach .coach-exit{background:transparent;color:#355e53;border:0;font-weight:500;font-size:15px;margin-top:8px}
+#coach .coach-camera{margin-top:12px}
+#coach [role=status]:not(:empty){font-size:14px;overflow-wrap:anywhere;margin:0 0 18px;background:#eff7ee;border-radius:10px;padding:8px}
+.coach-dots{display:flex;justify-content:center;gap:6px}
+.coach-dots i{width:26px;height:5px;border-radius:8px;background:#dce7e1;margin-bottom:10px}
+.coach-dots .now{background:#155344}.coach-dots .done{background:#8ac457}
+@media(pointer:fine) and (min-width:741px){#coach .coach-camera{display:none}}
+@media(prefers-reduced-motion:no-preference){#coach[open] .primary{animation:coach-glow 1.4s ease-out 2}@keyframes coach-glow{50%{box-shadow:0 0 0 8px #c2ea9c80}}}
+@media(max-height:520px){#coach .coach-art{display:none}#coach{padding:12px 20px}#coach p{margin-bottom:10px}}

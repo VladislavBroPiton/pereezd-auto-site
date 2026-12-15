@@ -41,7 +41,7 @@ export function setupCars(current,navigate,create,forget){
   id('new-car').onclick=create;return draw;
 }
 
-const pages=[
+export const pages=[
   ['Страница паспорта с фотографией',['surname','name','documentType','documentNumber','documentDate','documentCountry'],'passport','Приложите разворот паспорта с фотографией'],
   ['Страница с адресом проживания',['address'],'passport','Приложите страницу с регистрацией'],
   ['Сторона техпаспорта с VIN и данными авто',['vin','make','model','manufacture','engine'],'vehicle','Приложите сторону техпаспорта с данными автомобиля'],
