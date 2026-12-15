@@ -414,16 +414,22 @@ async function encrypt(obj,encryptionKey=key){
   return btoa(Array.from(bytes,x=>String.fromCharCode(x)).join(''));
 }
 function remember(){history.replaceState(null,'','#'+secret);localStorage.setItem('auto-draft',secret);trackCar(secret,base);refreshCars()}
+let removing=false,activeDraftRequest;
 async function draftRequest(url,options){
   const controller=new AbortController();
-  const timer=setTimeout(()=>controller.abort(),9000);
+  const background=url===endpoint&&options.method!=='DELETE';
+  if(background){
+    if(removing)throw new TypeError('Удаление черновика');
+    activeDraftRequest=controller;
+  }
+  const timer=setTimeout(()=>controller.abort(),options.method==='DELETE'?5000:9000);
   try{
     const response=await fetch(url,{...options,signal:controller.signal});
     if(response.status>=500)throw new TypeError('Сервер черновиков недоступен.');
     return response;
   }catch{
     throw new TypeError('Нет связи с сервером черновиков. Попробуйте позже.');
-  }finally{clearTimeout(timer)}
+  }finally{clearTimeout(timer);if(activeDraftRequest===controller)activeDraftRequest=null}
 }
 async function read(){
   const r=await draftRequest(endpoint,{cache:'no-store'});if(!r.ok){if(r.status===404){
@@ -434,7 +440,7 @@ async function read(){
   return {version:obj.version,data:JSON.parse(decoder.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},key,bytes.slice(12))))};
 }
 async function mergeRemote(){
-  const remote=await read();if(remote.version===version)return;
+  const remote=await read();if(removing||remote.version===version)return;
   const keys=new Set([...Object.keys(base),...Object.keys(data),...Object.keys(remote.data)]);
   const syncLabel=k=>k==='_motor'?'Тип двигателя':k.startsWith('_guide_')?'Документ для автозаполнения':Object.hasOwn(extra,k)?extra[k]:k==='_powerKw'?'Мощность, кВт':metadataLabel(k);
   const synced=[...fields,...Array.from(keys).filter(k=>syncLabel(k)).map(key=>({key,label:syncLabel(key)}))];
@@ -472,6 +478,7 @@ async function mergeRemote(){
   }
 }
 async function save(){
+  if(removing||el('modal').dataset.deletion)return false;
   if(training){
     await keepLocal();
     dirty=!locallySaved;
@@ -484,12 +491,14 @@ async function save(){
   let r;
   try{r=await draftRequest(endpoint,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version,blob:await encrypt(snapshot)})})}
   catch(error){
+    if(removing)return false;
     if(!version)dirty=true;
     await keepLocal();if(!locallySaved)throw error;
     remember();status('Сохранено на устройстве');
     syncNote.textContent=' · Синхронизация недоступна';
     return false;
   }
+  if(removing)return false;
   if(r.status===409){await mergeRemote();if(!blocked)return save();return}
   if(!r.ok)throw Error('Сохранение не удалось. Изменения остались на этом экране. Повторите после восстановления связи.');
   version=(await r.json()).version;base=snapshot;remember();dirty=JSON.stringify(data)!==JSON.stringify(base);issue('');status(dirty?'Есть изменения':'Сохранено');await keepLocal();if(dirty)return save();syncNote.textContent=' · Доступно на других устройствах';
@@ -555,19 +564,70 @@ el('reuse').onclick=()=>serial(async()=>{
     finally{el('confirm').disabled=el('close').disabled=false;el('modal').removeEventListener('cancel',preventCancel)}
   });
 });
-el('remove').onclick=()=>modal('Удалить черновик?','Данные будут удалены для всех устройств.','Удалить',()=>serial(async()=>{
-  if(!version){await clearLocal(secret);forgetCar(secret);dirty=false;restart();return}
-  const r=await draftRequest(endpoint,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({version})});
-  if(r.status===409){el('modal').close();await mergeRemote();issue('Черновик изменился. Проверьте обновления перед удалением.');return}
-  if(!r.ok&&r.status!==404)throw Error('Удаление не удалось. Повторите попытку.');
-  forgetCar(secret);
-  try{await clearLocal(secret);await (await import('./checkpoint.js')).forgetCheckpoint(secret)}catch{
-    ready=false;dirty=false;el('modal').close();el('editor').hidden=true;el('scenario').hidden=false;el('scenario').textContent='Черновик удалён с сервера. Локальное хранилище недоступно: для удаления сохранённой сверки очистите данные этого сайта в браузере.';return;
+el('remove').onclick=()=>{
+  const dialog=el('modal'),confirm=el('confirm'),close=el('close');
+  const message=document.createElement('p'),body=document.createElement('div');
+  const local=document.createElement('button');
+  const localOnly=!version;
+  local.type='button';local.id='delete-local';local.textContent='Удалить только в этом браузере';
+  local.hidden=true;message.setAttribute('role','status');body.append(message,local);
+  message.textContent=localOnly?
+    'Удалим черновик только из этого браузера. Если на сервере есть копия, она останется. Скачанные файлы сохранятся.':
+    'Черновик будет удалён с сервера и из этого браузера. Старая ссылка перестанет работать. Скачанные файлы останутся.';
+  dialog.dataset.deletion='yes';
+  const prevent=e=>{if(removing)e.preventDefault()};
+  dialog.addEventListener('cancel',prevent);
+  dialog.addEventListener('close',()=>{
+    delete dialog.dataset.deletion;
+    dialog.removeEventListener('cancel',prevent);
+    if(ready&&dirty&&!removing&&!blocked)serial(save);
+  },{once:true});
+  function run(onlyHere){
+    if(removing)return;
+    removing=true;
+    clearTimeout(timer);
+    confirm.disabled=close.disabled=local.disabled=true;
+    confirm.textContent='Удаляем…';
+    message.textContent=onlyHere?'Удаляем данные из браузера…':'Удаляем черновик с сервера…';
+    activeDraftRequest?.abort();
+    serial(async()=>{
+      if(!onlyHere){
+        try{
+          const r=await draftRequest(endpoint,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({version})});
+          if(r.status===409){
+            removing=false;confirm.disabled=close.disabled=false;dialog.close();
+            issue('Черновик изменился. Проверьте обновления перед удалением.');
+            await mergeRemote();return;
+          }
+          if(!r.ok&&r.status!==404)throw Error();
+        }catch{
+          message.textContent='Сервер не подтвердил удаление. Повторите попытку или удалите только местную копию. На других устройствах черновик может остаться.';
+          confirm.textContent='Повторить';local.hidden=false;
+          removing=confirm.disabled=close.disabled=local.disabled=false;
+          return;
+        }
+      }
+      ready=false;dirty=false;
+      try{
+        await localQueue;
+        await clearLocal(secret);
+        await (await import('./checkpoint.js')).forgetCheckpoint(secret);
+        forgetCar(secret);
+        sessionStorage.removeItem(stageSlot());
+        sessionStorage.removeItem(stageSlot()+':coach');
+        restart();
+      }catch{
+        const panel=el('scenario');
+        dialog.close();el('editor').hidden=true;panel.hidden=false;
+        panel.textContent=(onlyHere?'':'На сервере черновика больше нет. ')+'Не удалось полностью очистить локальные данные. Проверьте разрешения браузера на хранение данных сайта.';
+      }
+    });
   }
-  ready=false;dirty=false;restart();
-}));
+  local.onclick=()=>run(true);
+  modal(localOnly?'Удалить черновик из браузера?':'Удалить черновик?',body,'Удалить',()=>run(localOnly));
+};
 el('modal').addEventListener('close',()=>{if(blocked){blocked=false;serial(save)}});
-async function sync(){if(ready&&!blocked){if(dirty)await save();else if(version){await mergeRemote();status('Сохранено');issue('')}}}
+async function sync(){if(ready&&!blocked&&!removing&&!el('modal').dataset.deletion){if(dirty)await save();else if(version){await mergeRemote();status('Сохранено');issue('')}}}
 window.addEventListener('focus',()=>serial(sync));window.addEventListener('online',()=>serial(sync));
 setInterval(()=>{if(!document.hidden)serial(sync)},10000);
 window.addEventListener('beforeunload',e=>{if(dirty&&!locallySaved){e.preventDefault();e.returnValue=''}});
