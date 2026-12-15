@@ -17,7 +17,10 @@ const drawings=[
 
 export function setupCoach({get,load,review,slot,first}){
   const help=document.createElement('button');
-  help.type='button';help.id='coach-help';help.textContent='?  Помощник';
+  help.type='button';help.id='coach-help';help.innerHTML=`<svg aria-hidden="true" focusable="false" width="19" height="19" viewBox="0 0 24 24" fill="none">
+    <path d="M7 3.5h10a5 5 0 0 1 5 5v5a5 5 0 0 1-5 5h-6L5 22v-4a5 5 0 0 1-3-4.5v-5a5 5 0 0 1 5-5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M7.5 11h.01M12 11h.01M16.5 11h.01" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>
+  </svg>Помощник`;
   document.querySelector('header').append(help);
   const box=document.createElement('dialog');
   box.id='coach';box.setAttribute('aria-labelledby','coach-title');box.setAttribute('aria-describedby','coach-info');

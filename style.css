@@ -291,7 +291,8 @@ main:not([data-stage="1"]) .training-files{display:none}
 .auto-only .kit-grid label{padding-bottom:10px;border-bottom:1px solid var(--line)}
 
 main:has(#editor[hidden]) :is(#kit-import,.training-files,#photo-phone,.auto-shoot){display:none}
-#coach-help{border:1px solid #ffffff70;background:transparent;color:#fff;padding:7px 12px;border-radius:20px;min-height:38px;font-size:14px;white-space:nowrap}
+#coach-help{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid #ffffff70;background:transparent;color:#fff;padding:7px 12px;border-radius:20px;min-height:38px;font-size:14px;white-space:nowrap}
+#coach-help svg{color:#cfef99;flex:none}
 #coach-help:hover{background:#ffffff18}
 @media(max-width:550px){header:has(#coach-help) .route{display:none}}
 body:has(#coach[open]){overflow:hidden}
