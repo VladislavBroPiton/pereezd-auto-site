@@ -101,6 +101,8 @@ export function extract(text){
   }
   if(inn){
     readPersonalDetails(text,out);
+    const identity=text.match(/^\s*\d+[. ]+\s*Фамилия,\s*имя,\s*отчество\s*\d?\s{2,}([А-ЯЁ-]{2,}) +([А-ЯЁ-]{2,}) +([А-ЯЁ-]{2,})\s*$/imu);
+    if(identity)[,out.surname,out.name,out.patronymic]=identity;
     out._inn ||= uniqueMatch(t,/ИНН(?: физического лица| покупателя)?\s*[: ]+(\d{12})(?!\d)/giu);
     if(!out._inn)delete out._inn;
     return {title:'Выписка ИНН',out};
@@ -125,7 +127,10 @@ export function extract(text){
   match('_powerKw',/(?:мощность двигателя|мощность|power)\s*[: ]+(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:кВт|kW)/iu);
   if(out._powerKw)out._powerKw=out._powerKw.replace(',','.');
   if(expert){
-    match('_expert',/№\s*(\d[\d/-]*)/);
+    // PDF text layers may split a reference into multiple glyph runs.
+    const ref=text.match(/^[ \t]*№[ \t]*(\d(?:[ \t]*[\d/-]){0,29})[ \t]+(?=\d{1,2}\s*\.\s*\d{1,2}\s*\.\s*\d{4})/mu);
+    if(ref)out._expert=ref[1].replace(/[ \t]/g,'');
+    else match('_expert',/№\s*(\d[\d/-]*)/);
     match('manufacture',/дата изготовления (?:ТС\s*)?[:.]?\s*(\d\d\.\d\d\.\d{4})/iu);
     match('engine',/рабочий объ[её]м[ ,:]*куб\.?\s*см\.?\s*[:.]?\s*(\d{3,5})/iu);
     match('_powerKw',/(?:\(|^|\s)(\d(?:[ ]?\d){0,3}(?:[.,]\d+)?)\s*кВт/iu);
@@ -141,6 +146,8 @@ export function extract(text){
     if(model){out.make=model[1];out.model=model[2]}
   }
   if(contract){
+    const brand=text.match(/(?:транспортное\s+средство|автомобиль)\s+марки\s*["«“]?\s*([A-Z]{2,15})\s+[^,\n]{1,60},\s*(?:19|20)\d{2}\s+года/iu);
+    if(brand)out.make ||= brand[1];
     match('_contract',/договор\s*№\s*([\d/-]+)/iu);
     const price=t.match(/(?:по )?цене[: ]+([\d .,]+?)\s*(USD|EUR|RUB)\b/iu);
     if(price){
@@ -158,7 +165,7 @@ const guideFields={
   inn:['_inn'],expert:['_expert','_mass','_powerKw'],
   bank:['_order','_paid','_utilOrder','_utilPaid']
 };
-export const kindNames={ptd:'Пассажирская таможенная декларация',passport:'Паспорт',vehicle:'Документ на авто',invoice:'Договор или инвойс',expert:'Заключение',inn:'Выписка ИНН',bank:'Платёжная справка'};
+export const kindNames={docx:'Документ Word',xlsx:'Таблица Excel',xls:'Таблица Excel',ptd:'Пассажирская таможенная декларация',passport:'Паспорт',vehicle:'Документ на авто',invoice:'Договор или инвойс',expert:'Заключение',inn:'Выписка ИНН',bank:'Платёжная справка'};
 export function comparable(key,value){
   let s=String(value).normalize('NFC').trim().replace(/\s+/g,' ').toUpperCase();
   if(['documentNumber','vin','_inn'].includes(key))s=s.replace(/\s/g,'');

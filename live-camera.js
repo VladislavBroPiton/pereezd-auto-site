@@ -1,6 +1,6 @@
-// Preview frames are analysed on-device. Only the accepted frame enters OCR.
+﻿// Preview frames are analysed on-device. Only the accepted frame enters OCR.
 const median=values=>values.sort((a,b)=>a-b)[Math.floor(values.length/2)];
-function possibleGlare(frame,w,left,right,top,bottom){
+export function possibleGlare(frame,w,left,right,top,bottom){
   const visited=new Uint8Array(frame.length),queue=new Int32Array(frame.length),area=(right-left)*(bottom-top);
   for(let y=top+1;y<bottom;y++)for(let x=left+1;x<right;x++){
     const seed=y*w+x;if(visited[seed]||frame[seed]<248)continue;
@@ -100,3 +100,4 @@ export function liveCapture(onCapture,fallback){
     },240);
   }).catch(()=>{if(dialog.open){stream?.getTracks().forEach(track=>track.stop());guide.textContent='Предпросмотр недоступен. Разрешите доступ к камере в браузере или откройте обычную камеру.'}});
 }
+

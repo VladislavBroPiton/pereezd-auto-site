@@ -3,7 +3,7 @@ function surface(w,h){
   const c=document.createElement('canvas');
   c.width=Math.ceil(w);c.height=Math.ceil(h);return c;
 }
-export function preparePhoto(source){
+export function preparePhoto(source,{keepFrame=false}={}){
   const W=source.width,H=source.height,s=Math.min(1,720/Math.max(W,H));
   const preview=surface(W*s,H*s),w=preview.width,h=preview.height;
   const ctx=preview.getContext('2d',{willReadFrequently:true});
@@ -56,7 +56,7 @@ export function preparePhoto(source){
   let left=Math.min(0,W*c)+Math.min(0,-H*r),top=Math.min(0,W*r)+Math.min(0,H*c);
   let right=left+Math.abs(W*c)+Math.abs(H*r),bottom=top+Math.abs(W*r)+Math.abs(H*c);
   let cropped=false;
-  if(paper.length>g.length*.22&&paper.length<g.length*.97){
+  if(!keepFrame&&paper.length>g.length*.22&&paper.length<g.length*.97){
     let l=Infinity,t=Infinity,b=-Infinity,e=-Infinity;
     for(const i of paper){
       const x=(i%w)*W/w,y=Math.floor(i/w)*H/h;

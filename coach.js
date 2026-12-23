@@ -1,3 +1,4 @@
+import {smartCamera} from './smart-camera.js';
 import {pages} from './journey.js';
 
 const steps=[
@@ -32,13 +33,32 @@ export function setupCoach({get,load,review,slot,first}){
   <div class="coach-dots" aria-hidden="true"></div><small></small>
   <h2 id="coach-title" tabindex="-1"></h2><p id="coach-info"></p>
   <div role="status"></div><button class="primary" type="button"></button>
-  <button class="coach-camera" type="button">Сфотографировать</button>
+  <style>
+    #coach .series-option{flex-direction:row;min-height:40px}
+    @media(max-height:520px) and (min-width:500px){
+      #coach[open]{max-width:96vw}
+      #coach .series-option{grid-column:2;grid-row:3;margin-top:0!important}
+      #coach .coach-camera{grid-row:4}
+      #coach .coach-exit{grid-row:5}
+    }
+  </style>
+  <label class="series-option" style="display:flex;align-items:center;justify-content:center;gap:8px;margin-top:12px;cursor:pointer;font-size:16px">
+    <input type="checkbox" style="width:20px;height:20px;margin:0">Сканировать подряд</label>
+  <button class="coach-camera"  type="button">Камера с автосъёмкой</button>
   <button class="coach-exit" type="button">Пропустить</button>
-  <input hidden type="file" multiple accept="image/jpeg,image/png,application/pdf">
+  <input hidden type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf,.docx,.xls,.xlsx,.zip">
   <input hidden type="file" accept="image/*" capture="environment">`;
   document.body.append(box);
   const find=s=>box.querySelector(s),go=find('.primary'),exit=find('.coach-exit'),camera=find('.coach-camera');
-  const [files,photo]=box.querySelectorAll('input'),status=find('[role=status]');
+  const series=find('.series-option input');
+  const [files,photo]=box.querySelectorAll('input[type=file]'),status=find('[role=status]');
+  const consent=document.getElementById('cloud-enable');
+  const label=document.createElement('label');
+  label.className='coach-consent';
+  label.innerHTML='<input type="checkbox" autocomplete="off"><span>Сверять снимки в Cloudflare<span style="display:block;color:#465d55;font-size:13px;font-weight:400">Только учебные документы. При необходимости подключается Mistral.</span></span>';
+  const allow=label.querySelector('input');
+  status.before(label);
+  allow.onchange=()=>{consent.checked=allow.checked};
   const seen='ptd-coach-seen-v1',resume=slot+':coach';
   const state=(key,value)=>{try{
     const store=key===seen?localStorage:sessionStorage;
@@ -51,19 +71,23 @@ export function setupCoach({get,load,review,slot,first}){
     const gaps=missing(),next=gaps.findIndex(g=>g.length);
     current=welcome?-1:next<0?steps.length-1:next;
     const complete=current===steps.length-1;
-    const [title,info,label]=welcome?['Заполним вместе?','Покажу, что сфотографировать, и заполню данные из документов.','Начать →']:steps[current];
+    const empty=!welcome&&gaps.every((g,i)=>g.length===pages[i][1].length);
+    const [title,info,label]=empty?['Загрузите документы','Выберите фото, PDF, DOCX, XLS, XLSX или ZIP в любом порядке. Я распределю их по разделам и покажу, чего не хватает.','Выбрать все документы']:welcome?['Заполним вместе?','Покажу, что сфотографировать, и заполню данные из документов.','Начать →']:steps[current];
     find('svg > circle').style.display=find('svg > path').style.display=complete?'none':'';
     find('svg g').innerHTML=drawings[Math.max(0,current)];
     find('.coach-dots').innerHTML=welcome?'':gaps.map((g,i)=>'<i class="'+(i===current?'now':g.length?'':'done')+'"></i>').join('');
     find('small').textContent=welcome?'Переезд авто':complete?'Документы загружены':'Шаг '+(current+1)+' из '+pages.length;
     find('h2').textContent=title;find('p').textContent=info;
-    go.textContent=label;camera.hidden=welcome||complete;
+    find('.coach-consent').hidden=true;allow.checked=consent.checked;
+    series.parentElement.style.display=welcome||complete?'none':'flex';
+    go.textContent=label;camera.hidden=welcome||complete;camera.style.display=camera.hidden?'none':'block';
     exit.textContent=welcome?'Пропустить':'Выйти из помощника';
     status.textContent='';
     if(!box.open)box.showModal();
     find('h2').focus({preventScroll:true});box.scrollTop=0;
   }
   function stop(){
+    if(busy&&consent.checked)document.getElementById('cloud-stop').click();
     state(seen,true);state(resume,false);box.close();
     if(!busy)help.focus({preventScroll:true});
   }
@@ -75,22 +99,50 @@ export function setupCoach({get,load,review,slot,first}){
     else if(current===steps.length-1){stop();review()}
     else files.click();
   };
-  camera.onclick=()=>photo.click();
+  series.onchange=()=>{camera.textContent=series.checked?'Начать серию':'Камера с автосъёмкой'};
+  camera.onclick=async()=>{
+    if(busy||!box.open)return;
+    const continuous=series.checked;
+    const sections=()=>missing().map((g,i)=>({
+      label:['Паспорт','Прописка','Авто','Покупка'][i],
+      title:steps[i][0],drawing:drawings[i],ready:g.length===0,current:i===current
+    }));
+    const shot=await smartCamera(steps[current][0],consent.checked,continuous?async(file,controller)=>{
+      const session={controller},before=missing();
+      const ok=await processFiles([file],session);
+      if(controller.signal.aborted||!box.open)return {end:true};
+      const done=missing().filter(g=>!g.length).length;
+      const names=session.names?.join(', ');
+      const note=ok&&session.changed?'✓ '+(names||'Данные добавлены'):ok&&names?'Новых данных нет':'Не удалось прочитать страницу';
+      return {end:done===pages.length||!ok||!!session.warning,done,total:pages.length,
+        title:steps[current][0],note,sections:sections(),
+        updated:missing().map((g,i)=>ok&&session.changed&&g.length<before[i].length)};
+    }:null,continuous?sections():null);
+    if(shot==='complete')return;
+    if(!box.open||!shot)return;
+    if(shot==='choose')files.click();
+    else await processFiles([shot]);
+  };
   const host=document.getElementById('kit-import');
   const progress=host.querySelector('[role=status]');
   const observer=new MutationObserver(()=>{if(busy)status.textContent=progress.textContent});
   for(const picker of [files,photo])picker.onchange=async()=>{
     const list=[...picker.files];picker.value='';
+    await processFiles(list);
+  };
+  async function processFiles(list,session){
     if(!list.length||busy)return;
     const before=missing();
     busy=go.disabled=camera.disabled=help.disabled=true;
+    allow.disabled=true;if(consent.checked)exit.textContent='Остановить сверку';
     status.textContent='Читаем документ…';observer.observe(progress,{childList:true,subtree:true,characterData:true});
     let ok=false;
-    try{ok=await load(list)}finally{
-      observer.disconnect();busy=go.disabled=camera.disabled=help.disabled=false;
+    try{ok=await load(list,false,session)}finally{
+      allow.disabled=false;observer.disconnect();busy=go.disabled=camera.disabled=help.disabled=false;
     }
     if(!box.open)return;
-    if(!ok){stop();host.scrollIntoView({block:'center'});return}
+    if(session?.controller.signal.aborted){show();return false}
+    if(!ok||list.length>1||/\.zip$/i.test(list[0]?.name)){stop();host.scrollIntoView({block:'start'});return}
     const previous=current;
     show();
     const warning=host.querySelector('.auto-warning');
@@ -101,6 +153,7 @@ export function setupCoach({get,load,review,slot,first}){
         'Другие данные добавлены. Теперь загрузите эту страницу.':
         left.length<before[current].length?'Часть данных заполнена. Добавьте ещё одну страницу.':'Этой страницы пока не хватает. Выберите другой снимок.';
     }else status.textContent='✓ Данные добавлены';
+    return ok;
   };
   const sync=()=>{
     if(!box.open||busy||current<0)return;
@@ -112,3 +165,5 @@ export function setupCoach({get,load,review,slot,first}){
   else if(first&&!state(seen))show(true);
   return sync;
 }
+
+

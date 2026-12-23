@@ -321,7 +321,7 @@ function render(){
     if(page===0)keys.push('_issuer','_inn');
     if(page===1)keys.push('_powerKw','_fuel','_category','_mass','_motorId');
     if(page===2)keys.push('_crossing','_post','_code');
-    block.append(valuesList(data,keys));
+    block.append(valuesList(data,keys,uploader.retake));
     const hints=pageHints(data);
     for(const text of (page===0?hints.passport:page===1?[...hints.vehicle,...hints.invoice]:[])){
       const message=document.createElement('p');message.textContent=text;block.append(message);
@@ -706,9 +706,9 @@ async function init(){
     el('editor').querySelector('.import-panel').hidden=true;
     el('review-tools').hidden=true;
     el('manual-start').textContent='К проверке данных';
-    el('choose-kit').textContent='Загрузить документы';
+    el('choose-kit').textContent='Выбрать все документы';
     el('choose-kit').title='Сервис распознает страницы, заполнит черновик и покажет результат.';
-    document.querySelector('.upload-box p').textContent='Загрузите паспорт и проверьте результат. Потом добавьте остальные документы. Вводить данные вручную не нужно.';
+    document.querySelector('.upload-box p').textContent='Выберите сразу все фото, PDF, DOCX, XLS, XLSX или ZIP одного автомобиля. Мы распределим страницы и подскажем, чего не хватает.';
     el('photo-phone').textContent='Загрузить с телефона по QR-коду';
     el('manual-start').before(el('photo-phone'));
     if(emptyTrial){

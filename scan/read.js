@@ -125,7 +125,23 @@ function makeCanvas(width,height) {
   return canvas;
 }
 
-async function imageText(file, recognize, signal, lines) {
+// Rotate the full raster without resampling or dropping the document edges.
+function captureUpright(canvas,turn,capture,page){
+  if(!capture)return;
+  if(!turn){capture(canvas,page);return}
+  const side=turn%180!==0,w=canvas.width,h=canvas.height;
+  const rotated=makeCanvas(side?h:w,side?w:h),x=rotated.getContext('2d');
+  try{
+    if(turn===90)x.setTransform(0,1,-1,0,h,0);
+    else if(turn===180)x.setTransform(-1,0,0,-1,w,h);
+    else x.setTransform(0,-1,1,0,0,w);
+    x.drawImage(canvas,0,0);capture(rotated,page);
+  }finally{rotated.width=rotated.height=0}
+}
+function evidence(text){
+  return (text.match(/паспорт|фамилия|адрес|выдан|договор|инвойс|транспорт|деклараци|стоимость|регистраци|invoice|registration|engine|total|model|manufacture|\bvin\b|\bmrz\b|P<[A-Z]{3}|<{6}/giu)||[]).length;
+}
+async function imageText(file, recognize, signal, lines, capture, metrics) {
   const url = URL.createObjectURL(file), image = new Image();
   let canvas;
   const cancel = () => { image.removeAttribute('src'); };
@@ -141,22 +157,33 @@ async function imageText(file, recognize, signal, lines) {
     const context = canvas.getContext('2d',{alpha:false});
     context.fillStyle = '#fff';context.fillRect(0,0,canvas.width,canvas.height);
     context.drawImage(image,0,0,canvas.width,canvas.height);
+
     const {preparePhoto}=await import('./prepare.js');
     check(signal);
-    const prepared=preparePhoto(canvas),work=prepared.canvas;
+    const {improve,restorePhoto}=await import('./photo.js');
+    const photo=improve(canvas);
+    check(signal);
+    const prepared=preparePhoto(photo.canvas,{keepFrame:true}),work=prepared.canvas;
+    const quarter=Math.abs(prepared.angle)>45?90:0;
     try{
       const first={},second={};
-      let text=await recognize(work,'',1,first),winner=first;
-      if(Math.abs(prepared.angle)>45||first.score<55||!text.trim()){
+      let text,winner=first;
+      try{text=await recognize(work,'',1,first)}
+      catch(e){check(signal);captureUpright(photo.canvas,quarter,capture,1);throw e}
+      if(Math.abs(prepared.angle)>45||first.score<55||!text.trim()||(capture&&!evidence(text))){
         const flipped=makeCanvas(work.width,work.height),ctx=flipped.getContext('2d');
         try{
           ctx.setTransform(-1,0,0,-1,work.width,work.height);ctx.drawImage(work,0,0);
           const other=await recognize(flipped,'',1,second);
-          if(other.trim()&&(!text.trim()||second.score>first.score+3)){winner=second;text=other}
+          const delta=evidence(other)-evidence(text);
+          if(other.trim()&&(!text.trim()||delta>0||(delta===0&&second.score>first.score+3))){winner=second;text=other}
         }finally{flipped.width=flipped.height=0}
       }
+      if(metrics)metrics.score=winner.score||0;
+      captureUpright(photo.canvas,quarter+(winner===second?180:0),capture,1);
       if(winner.lines){
         prepared.restore(winner.lines,winner===second);
+        if(photo.cropped)restorePhoto(winner.lines,photo.map);
         for(const line of winner.lines)lines.push(line);
       }
       // Retry individual fields only on upright full-page A4 declarations.
@@ -182,7 +209,7 @@ async function imageText(file, recognize, signal, lines) {
         }
       }
       return text;
-    }finally{work.width=work.height=0}
+    }finally{work.width=work.height=0;photo.canvas.width=0}
   } finally {
     signal?.removeEventListener('abort', cancel);
     image.removeAttribute('src'); URL.revokeObjectURL(url);
@@ -227,7 +254,7 @@ function extractText(items,styles,viewport,page,lines) {
   finish();return text;
 }
 
-async function pdfText(file, recognize, progress, signal, lines, pages) {
+async function pdfText(file, recognize, progress, signal, lines, pages, forms) {
   const pdfjs = await import('./pdf/pdf.js');
   pdfjs.GlobalWorkerOptions.workerSrc = asset('pdf/pdf.worker.js');
   check(signal);
@@ -277,6 +304,10 @@ async function pdfText(file, recognize, progress, signal, lines, pages) {
             text += '\n' + extra.join('\n');
           }
         }
+        if(forms&&/декларанте|номер кузова/iu.test(text)){
+          const {inspectForm}=await import('./ptd-form.js');
+          forms[n-1]=await inspectForm(page,text);
+        }
         chunks.push(text);pages?.push(text);
       } finally {
         if (canvas) canvas.width = canvas.height = 0;
@@ -296,7 +327,7 @@ async function pdfText(file, recognize, progress, signal, lines, pages) {
   }
 }
 
-export async function readDocument(file,{progress=()=>{},signal,lines,pages}={}) {
+export async function readDocument(file,{progress=()=>{},signal,lines,pages,capture,metrics,forms}={}) {
   check(signal);
   if (!file?.size || file.size>limit.bytes) throw new Error('Выберите непустой файл размером до 12 МБ.');
   const magic = new Uint8Array(await file.slice(0,12).arrayBuffer());
@@ -309,13 +340,14 @@ export async function readDocument(file,{progress=()=>{},signal,lines,pages}={})
   let ocr;
   async function recognize(canvas,label,page=1,quality) {
     check(signal);
+    if(pdf)capture?.(canvas,page);
     if (!ocr) { ocr=makeOCR(progress,signal); await ocr.init(); }
     if(quality&&lines)quality.lines=[];
     return ocr.read(canvas,label,page,quality?quality.lines:lines,quality);
   }
   try {
     progress(pdf?'Открываем документ на устройстве…':'Проверяем наклон и контраст снимка…');
-    const text = pdf ? await pdfText(file,recognize,progress,signal,lines,pages) : await imageText(file,recognize,signal,lines);
+    const text = pdf ? await pdfText(file,recognize,progress,signal,lines,pages,forms) : await imageText(file,recognize,signal,lines,capture,metrics);
     check(signal);
     if (!text.trim()) throw new Error('Текст не найден. Попробуйте ровный снимок при хорошем освещении.');
     if (text.length>limit.chars) throw new Error('Слишком много текста. Выберите только нужные страницы.');

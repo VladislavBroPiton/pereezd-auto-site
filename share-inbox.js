@@ -1,4 +1,4 @@
-/* Included by both the share target worker and its local picker. */
+﻿/* Included by both the share target worker and its local picker. */
 const shareInbox=(()=>{
   const lifetime=15*60*1000;
   const hex=bytes=>Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('');
@@ -26,7 +26,7 @@ const shareInbox=(()=>{
   function validate(files){
     if(!files.length||files.length>12)throw Error('Выберите от 1 до 12 файлов.');
     if(files.some(f=>!f.size||f.size>12*1024*1024))throw Error('Каждый файл должен быть непустым и занимать до 12 МБ.');
-    if(files.some(f=>!(/^(image\/(jpeg|png|webp)|application\/pdf)$/i.test(f.type)||(!f.type&&/\.(jpe?g|png|webp|pdf)$/i.test(f.name)))))throw Error('Поддерживаются JPG, PNG, WebP и PDF.');
+    if(files.some(f=>!(/^(image\/(jpeg|png|webp)|application\/pdf)$/i.test(f.type)||/\.(docx|xlsx?|zip)$/i.test(f.name)||(!f.type&&/\.(jpe?g|png|webp|pdf)$/i.test(f.name)))))throw Error('Поддерживаются JPG, PNG, WebP, PDF, DOCX, XLS, XLSX или ZIP.');
   }
   function parts(ticket){
     if(!/^[a-f0-9]{32}\.[a-f0-9]{64}$/.test(ticket))throw Error('Передача недоступна. Выберите файлы ещё раз.');
